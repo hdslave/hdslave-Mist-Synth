@@ -18,7 +18,7 @@ const clap_plugin_descriptor descriptor{
     "",
     "",
     "",
-    "0.6.4",
+    "0.6.5",
     "Eight-voice trance synthesizer with chord pads, step gate, arpeggiator and stereo saw stacks",
     features};
 // A sound can change oscillator or filter settings abruptly while the old

@@ -1,6 +1,10 @@
 # hdslave Mist
 
-Eight voices, sixteen chord pads and a clocked trance gate for DriftOS on SP-16. Local test version 0.6.4. Mist is the new name for Riptide. The plug-in keeps the identifier `com.hdslave.riptide`, the old installation path and the saved project format. It can sit alongside Reverie.
+Mist is an eight-voice Super Saw synth for DriftOS on the SP-16. Play sixteen chord pads through a tempo-synced trance gate and arpeggiator, then sweep the arp and filter together on the touchscreen.
+
+![Mist showing Blue Hour and the sixteen steps of the Rush trance gate](docs/gate.png)
+
+Version **0.6.5** keeps the original Riptide plug-in ID `com.hdslave.riptide`, installation path and saved project format. Mist can sit alongside Reverie.
 
 ## First play
 
@@ -10,7 +14,7 @@ Turn the selector or tap an arrow to change sounds. Push it or tap the sound nam
 
 ## The original Super Saw
 
-Version 0.6.4 keeps the original 0.1.0 sound restored in 0.4.0. Hold a Dawn pad on Blue Hour. The centre saw stays in tune while six saws at slightly different pitches beat against it. Detune sets their spacing. Mix sets the balance between those saws and the centre. Stereo controls how far the two groups spread. The octave sub starts at its own phase. The sharp ramp edges bring back the original upper harmonics and high-note aliasing.
+Version 0.6.5 keeps the original 0.1.0 sound restored in 0.4.0. Hold a Dawn pad on Blue Hour. The centre saw stays in tune while six saws at slightly different pitches beat against it. Detune sets their spacing. Mix sets the balance between those saws and the centre. Stereo controls how far the two groups spread. The octave sub starts at its own phase. The sharp ramp edges bring back the original upper harmonics and high-note aliasing.
 
 The pump returns to its original response on each quarter note. Arp accents and chord balance affect the filter as they did in 0.1.0. Reload **White Caps** from the sound list to recall its original settings. Existing projects keep their saved controls and play through the restored engine.
 
@@ -21,6 +25,8 @@ The later fixes for delayed strums, overlapping glide, hard stops and transport 
 Tap to send two ripples across the glass. Drag and the reflection follows your fingertip, leaving a widening wake. Stop or lift and the wake settles in about 0.3 seconds. The next touch starts fresh. To try a sweep without editing a control, start on the Mist logo. You can also trace a circle inside the pool between the two gate banks.
 
 ### XY performance
+
+![Both mode with the X axis on sixteenth notes and Y controlling filter cutoff](docs/xy.png)
 
 Tap **XY** above the arch, hold a hardware chord pad or a MIDI note and drag. The six encoders still edit the sound page you came from. The XY layer sits over those values. Release the screen to hear the underlying settings again, including edits made while playing. Use **?** for the quick guide.
 
@@ -74,7 +80,9 @@ The chord tables and search, shared effect processors, parts of the host interfa
 
 ## Build and status
 
-With the SP-16 GCC 11 toolchain cached in Colima, uv and Pillow available locally, run `./build.sh` to compile the panel artwork and type, build the ARMv7 softfp plug-in and run the Cortex-A9 QEMU checks. Run `./build.sh test` for Linux ARM64 and `./build.sh sanitize` for the memory and undefined-behaviour checks. Run `tools/package.sh /path/to/sp16plugins` after the unit build. Output is in `build/`.
+The Mac wrapper expects the Colima Docker context `colima`, the cached `sp16-toolchain:gcc11-egl` image, uv and an offline copy of Pillow. Run `./build.sh` to compile the panel artwork and type, build the ARMv7 softfp plug-in and run the Cortex-A9 QEMU checks. Run `./build.sh test` for Linux ARM64 and `./build.sh sanitize` for the memory and undefined-behaviour checks. Run `tools/package.sh /path/to/sp16plugins` after the unit build. Output is in `build/`.
+
+On Linux ARM64 with the same toolchain, run `python3 -B tools/type.py` with Pillow installed, then `make -j2 sp16 preview` and `make check test` in the project directory. The two test targets share capture paths, so run them sequentially. The optional instruction and cache benchmarks need the matching QEMU 7 plug-in header at `build/qemu-plugin.h`.
 
 Both target checks capture the twelve Blue Hour pages, their playing guides and the sound browser at 780 × 285. The tests compare playback redraws to fresh page renders, including gate movement, arp position and held pads. To build the local gallery after the unit check, run the unit fixture with the `demos` argument in the toolchain, then run `python3 tools/listen.py`. Open `build/Mist-listen.html` to explore the captures, tap or drag to try the ripples and play the twelve stereo takes offline. The preview uses the same wave data as the plug-in and respects reduced motion. The XY view previews gestures and mapped values. The browser sound bank plays recordings. Live modulation is in the plug-in.
 
@@ -88,9 +96,36 @@ Keep the 0.1.0 sound when optimizing. The 0.4.0 plug-in is the comparison binary
 
 ## SP-16 performance
 
-The 0.6.4 panel shares its compiled artwork across instances. The main thread reuses the existing panel buffer during playback. The artwork in `assets/` includes the original generated pool, Mist lettering and gel dial. The build embeds those assets at panel resolution and precomputes the gel keys, readouts and gate channels. When the playhead moves, only the previous and current columns need repainting. DriftOS receives just the changed regions at the native size. A full redraw remains available after a resize or lost surface. The audio callback handles no artwork.
+The panel shares its compiled artwork across instances. The main thread reuses the existing panel buffer during playback. The artwork in `assets/` includes the original generated pool, Mist lettering and gel dial. The build embeds those assets at panel resolution and precomputes the gel keys, readouts and gate channels. When the playhead moves, only the previous and current columns need repainting. DriftOS receives just the changed regions at the native size. A full redraw remains available after a resize or lost surface. The audio callback handles no artwork.
 
 The touch effect runs on the UI thread. The most recent touch position replaces earlier samples between frames. Movement accumulates until it reaches three panel pixels to reject jitter. Up to six positions describe the curved wake, with intermediate points on fast strokes. Only the tip uses a complete precomputed wave with one-pixel refraction. The sides are drawn as thin antialiased lines. Each frame reads the clean panel and restores the previous footprint, including any live edits. The host clock controls the fade and skips missed phases under load. The wake allocates no memory while drawing and stops requesting frames when it settles.
+
+### ARMv7 audio work in 0.6.5
+
+The Super Saw now uses two stages of NEON unzipping to turn four successive phase rows into one vector per oscillator. Each side still sums its three saws in the original order. The paired voice filters multiply the fading tail by a vector constant, saving a scalar transfer inside the sample loop. The two compiled routines together shrank by 48 bytes. The panel, effects buffers and audio reference files are unchanged.
+
+These are guest instructions per 64-frame callback at 44.1 kHz in Cortex-A9 QEMU. Each sweep ran for 480 measured callbacks with eight voices, a chord arp, trance gate, modulation and effects. Both stereo channels matched in every benchmark. Average and peak counts fell in all 22 workloads tested, including automation splits at 1, 2, 3, 4, 7 and 15 frames.
+
+| XY mode | 0.6.4 average | 0.6.5 average | 0.6.4 peak | 0.6.5 peak |
+| --- | ---: | ---: | ---: | ---: |
+| Both | 80,121.5 | 78,982.2 | 92,054 | 90,826 |
+| Arp | 80,199.6 | 79,060.0 | 91,876 | 90,648 |
+| Tone | 80,639.9 | 79,499.0 | 88,056 | 86,828 |
+
+The dense hit replaces chords at samples 7 and 19 of callback 128. The XY hit also crosses an arp rate boundary and changes cutoff. The table uses the current `build/unit` for both binaries, with the same guest path and a fixed environment. The short and long layouts vary the size of the guest argument list. The benchmark checks stereo hashes across the supplied binaries.
+
+| Hit and version | Instructions | L1 data misses, short / long | L1 instruction misses | Distinct data lines, short / long |
+| --- | ---: | ---: | ---: | ---: |
+| Dense 0.6.4 | 90,431 | 302 / 298 | 26 | 556 / 555 |
+| Dense 0.6.5 | 89,111 | 302 / 299 | 22 | 552 / 552 |
+| XY 0.6.4 | 98,811 | 359 / 361 | 42 | 603 / 602 |
+| XY 0.6.5 | 97,491 | 357 / 359 | 43 | 600 / 600 |
+
+Cache placement matters. The dense hit gained one data miss on the long layout. Across 16 stack placements, dense data misses averaged 304.69 in both builds and the maximum fell from 322 to 315. The capacity floor is zero in all cases because the live data fits within the model’s 1,024 lines.
+
+In a separate per-callback trace of the Both sweep, mean data misses over the final 400 callbacks fell from 325.4 / 322.1 to 323.7 / 319.9. The 64 callbacks immediately after the chord change at block 128 peaked at 85,155 instructions, down from 86,383. The model does not measure physical SP-16 timing. Playback on the hardware still needs a listening test for crackles.
+
+Run `sh tools/bench.sh <prior.clap> <new.clap>` in the toolchain. The ARMv7 SHA-256 hashes are `3170b84fcdae9396d91fefb38af38c144a62bebbdc8bb836f60b2d545a9a1652` for 0.6.4 and `4e49088b91166889e016909f9472983d9fe06fed2799ae6891510aad929875a4` for 0.6.5.
 
 ### Audio cache measurements in 0.6.4
 
@@ -152,7 +187,7 @@ The ARMv7 SHA-256 was `84fea40419756250bd0b314f15b1b74ab0e8372545d9ed63949613e94
 
 ### Audio engine
 
-The following measurements document the 0.4.1 audio optimization retained in 0.6.4.
+The following measurements document the 0.4.1 audio optimization retained in 0.6.5.
 
 The ARMv7 plug-in renders four samples of each oscillator at a time. If a note or control change cuts a group short, it discards the unused samples and restores the exact phase before the event. Adjacent low-pass voices share a NEON filter loop while retaining their separate histories and original mixing order. The engine shares envelope calculations for full control ticks and handles partial ticks separately. It also skips empty slots beyond the last held note and computes the shimmer head step once per span. All eight voices, the filters, the effect chain and the host sample rate stay in place.
 

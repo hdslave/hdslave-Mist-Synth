@@ -1,4 +1,4 @@
-# Riptide
+# Mist
 
 Standalone SP-16 instrument for DriftOS. Keep the CLAP ID com.hdslave.riptide, state tag RIPT, parameter IDs, ranges, choice order and preset keys stable once released. Preserve the eight-voice cap. Presets preserve the chord and playing controls. Stored Reverie tables in mac-clap/src are inputs to this build.
 

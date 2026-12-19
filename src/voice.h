@@ -116,23 +116,21 @@ struct Saw
         auto pa = vld1q_u32(phase), pb = vld1q_u32(phase + 4);
         const auto da = vld1q_u32(delta), db = vld1q_u32(delta + 4);
 #if defined(__arm__)
-        // Transpose four consecutive phase rows so each lane is one sample.
-        // Use modulo additions throughout. The sums retain the original order.
-        // After the transpose the low halves hold saws 0 and 1 and the
-        // high halves hold saw 2 and the independent centre or sub.
+        // Unzip four successive phase rows into one vector per oscillator.
+        // Each lane is a sample. Sum saws 0, 1 and 2 in order and keep
+        // the centre or sub separate. Phase additions wrap modulo 2^32.
         auto group = [](uint32x4_t& p, uint32x4_t d, float32x4_t& single)
         {
             const auto p1 = vaddq_u32(p, d), p2 = vaddq_u32(p1, d);
             const auto p3 = vaddq_u32(p2, d);
             p = vaddq_u32(p3, d);
             auto convert = [](uint32x4_t x) { return vcvtq_n_f32_s32(vreinterpretq_s32_u32(x), 31); };
-            const auto a = vtrnq_f32(convert(p1), convert(p2));
-            const auto b = vtrnq_f32(convert(p3), convert(p));
-            const auto x = vaddq_f32(a.val[0], a.val[1]);
-            const auto y = vaddq_f32(b.val[0], b.val[1]);
-            single = vcombine_f32(vget_high_f32(a.val[1]), vget_high_f32(b.val[1]));
-            return vaddq_f32(vcombine_f32(vget_low_f32(x), vget_low_f32(y)),
-                             vcombine_f32(vget_high_f32(a.val[0]), vget_high_f32(b.val[0])));
+            const auto a = vuzpq_f32(convert(p1), convert(p2));
+            const auto b = vuzpq_f32(convert(p3), convert(p));
+            const auto even = vuzpq_f32(a.val[0], b.val[0]);
+            const auto odd = vuzpq_f32(a.val[1], b.val[1]);
+            single = odd.val[1];
+            return vaddq_f32(vaddq_f32(even.val[0], odd.val[0]), even.val[1]);
         };
         static_assert(tickSize % 4 == 0);
         const float32x2_t mix = {shape.center, shape.side};
@@ -415,7 +413,8 @@ struct Voice
             if (mode == 1)
                 x = stage(x, band2, mem2);
             result = vmlaq_f32(tail, x, gain);
-            tail = vmulq_n_f32(tail, .93f);
+            // A vector multiply avoids reloading a scalar lane on Cortex-A9.
+            tail = vmulq_f32(tail, vdupq_n_f32(.93f));
             out[i] = add(add(out[i], vget_low_f32(result)), vget_high_f32(result));
         }
         auto store = [](float32x4_t x, Stereo& left, Stereo& right)
