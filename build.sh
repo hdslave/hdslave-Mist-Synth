@@ -1,5 +1,10 @@
 #!/bin/sh
 set -eu
+job_hook="${SP16_JOB_HOOK:-${HOME:-}/Library/Application Support/hdslave-development/test-job.sh}"
+if [ -r "$job_hook" ]; then
+    . "$job_hook"
+    sp16_test_job "$(cd "$(dirname "$0")" && pwd -P)" --colima shared -- "$(cd "$(dirname "$0")" && pwd -P)/${0##*/}" "$@"
+fi
 cd "$(dirname "$0")"
 export DOCKER_CONTEXT=colima
 docker --context colima info >/dev/null
