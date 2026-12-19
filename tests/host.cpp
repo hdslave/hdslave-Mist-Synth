@@ -1,0 +1,1264 @@
+// Exercise the public CLAP boundary, plus the voicing and clock primitives.
+#include "engine.h"
+#include "../tools/expand.h"
+#include "presets.h"
+#include "png.h"
+#include "wav.h"
+#include <clap/clap.h>
+#include <sixteen/screen.h>
+#include <cassert>
+#include <dlfcn.h>
+#include <string>
+
+using namespace riptide;
+extern "C" __attribute__((noinline)) void startCount()
+{
+    asm volatile("nop" ::: "memory");
+}
+extern "C" __attribute__((noinline)) void endCount()
+{
+    asm volatile("nop" ::: "memory");
+}
+
+struct Host
+{
+    clap_host host{};
+    const clap_plugin* plug;
+    const clap_plugin_params* params;
+    const clap_plugin_state* state;
+    const sixteen_plugin_screen_t* screen;
+    const clap_plugin_preset_load* load;
+    std::vector<clap_event_note> notes;
+    clap_input_events in{};
+    clap_output_events out{};
+    int changed = 0;
+    int64_t now = 0;
+    double tempo = 138;
+    std::vector<float> l, r;
+    void* handle;
+    const clap_plugin_entry* entry;
+    Host(const char* path)
+    {
+        handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+        if (!handle)
+            std::fprintf(stderr, "%s\n", dlerror());
+        assert(handle);
+        entry = static_cast<const clap_plugin_entry*>(dlsym(handle, "clap_entry"));
+        assert(entry && entry->init(path));
+        auto* factory = static_cast<const clap_plugin_factory*>(entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
+        host.clap_version = CLAP_VERSION;
+        host.name = "Panel test";
+        host.get_extension = [](const clap_host*, const char*) -> const void* { return nullptr; };
+        plug = factory->create_plugin(factory, &host, "com.hdslave.riptide");
+        assert(plug && plug->init(plug));
+        screen = static_cast<const sixteen_plugin_screen_t*>(plug->get_extension(plug, SIXTEEN_EXT_SCREEN));
+        params = static_cast<const clap_plugin_params*>(plug->get_extension(plug, CLAP_EXT_PARAMS));
+        load = static_cast<const clap_plugin_preset_load*>(plug->get_extension(plug, CLAP_EXT_PRESET_LOAD));
+        state = static_cast<const clap_plugin_state*>(plug->get_extension(plug, CLAP_EXT_STATE));
+        assert(screen && params && load && state && params->count(plug) == paramCount);
+        assert(plug->activate(plug, 44100, 1, 4096) && plug->start_processing(plug));
+        in.ctx = this;
+        in.size = [](const clap_input_events* e) { return uint32_t(static_cast<Host*>(e->ctx)->notes.size()); };
+        in.get = [](const clap_input_events* e, uint32_t i) -> const clap_event_header*
+        { return &static_cast<Host*>(e->ctx)->notes.at(i).header; };
+        out.ctx = this;
+        out.try_push = [](const clap_output_events* e, const clap_event_header* h)
+        {
+            if (h->type == CLAP_EVENT_PARAM_VALUE)
+                ++static_cast<Host*>(e->ctx)->changed;
+            return true;
+        };
+    }
+    ~Host()
+    {
+        plug->stop_processing(plug);
+        plug->deactivate(plug);
+        plug->destroy(plug);
+        entry->deinit();
+        dlclose(handle);
+    }
+    void sound(int index)
+    {
+        assert(load->from_location(plug, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, presetTable[index].key));
+    }
+    double value(Id id)
+    {
+        double v = 0;
+        assert(params->get_value(plug, id, &v));
+        return v;
+    }
+    void set(Id id, float value)
+    {
+        clap_event_param_value v{};
+        v.header = {sizeof(v), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+        v.param_id = id;
+        v.value = value;
+        v.key = v.channel = v.port_index = v.note_id = -1;
+        clap_input_events a{&v, [](const clap_input_events*) { return 1u; },
+                            [](const clap_input_events* e, uint32_t) -> const clap_event_header*
+                            { return &static_cast<clap_event_param_value*>(e->ctx)->header; }};
+        params->flush(plug, &a, &out);
+    }
+    void event(uint16_t type, int key, int id = 1, uint32_t delay = 0)
+    {
+        clap_event_note n{};
+        n.header = {sizeof(n), delay, CLAP_CORE_EVENT_SPACE_ID, type, 0};
+        n.key = key;
+        n.note_id = id;
+        n.velocity = .94;
+        n.port_index = n.channel = key < 0 ? -1 : 0;
+        notes.push_back(n);
+    }
+    void reset()
+    {
+        plug->reset(plug);
+        now = 0;
+        l.clear();
+        r.clear();
+        notes.clear();
+    }
+    void play(int total, int block = 64, bool bench = false)
+    {
+        size_t old = l.size();
+        l.resize(old + total);
+        r.resize(old + total);
+        for (int j = 0; j < total; j += block)
+        {
+            int n = std::min(total - j, block);
+            clap_audio_buffer audio{};
+            float* channels[] = {l.data() + old + j, r.data() + old + j};
+            audio.data32 = channels;
+            audio.channel_count = 2;
+            clap_event_transport t{};
+            t.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_IS_PLAYING;
+            t.tempo = tempo;
+            t.song_pos_beats = std::llround(now * tempo / (44100 * 60) * CLAP_BEATTIME_FACTOR);
+            clap_process b{};
+            b.audio_outputs = &audio;
+            b.audio_outputs_count = 1;
+            b.frames_count = n;
+            b.in_events = &in;
+            b.out_events = &out;
+            b.transport = &t;
+            b.steady_time = now;
+            if (bench)
+                startCount();
+            auto status = plug->process(plug, &b);
+            if (bench)
+                endCount();
+            assert(status != CLAP_PROCESS_ERROR);
+            notes.clear();
+            now += n;
+        }
+    }
+    std::vector<uint32_t> picture(const char* name = nullptr)
+    {
+        std::vector<uint32_t> pixels(790 * 285, 0xfeedbeef);
+        sixteen_screen_surface_t s{sizeof(s), 2, pixels.data(), 780, 285, 790, 0, 100};
+        sixteen_screen_rect_t d{};
+        assert(screen->render(plug, &s, true, &d, 1) == 1 && d.width == 780 && d.height == 285);
+        for (int y = 0; y < 285; ++y)
+            for (int x = 780; x < 790; ++x)
+                assert(pixels[y * 790 + x] == 0xfeedbeef);
+        if (name)
+            assert(writePng(("build/" + std::string(name) + ".png").c_str(), pixels.data(), 780, 285, 790));
+        return pixels;
+    }
+    // Replay only the reported rectangles onto a host's previous copy.
+    // A fresh destination must recover the identical frame on force_full.
+    void update(std::vector<uint32_t>& pixels, unsigned capacity, bool partial = false)
+    {
+        auto shown = pixels;
+        sixteen_screen_surface_t s{sizeof(s), 2, pixels.data(), 780, 285, 790, 0, 100};
+        sixteen_screen_rect_t d[SIXTEEN_SCREEN_MAX_DIRTY]{};
+        auto n = screen->render(plug, &s, false, d, capacity);
+        assert(n <= capacity);
+        unsigned area = 0;
+        for (unsigned i = 0; i < n; ++i)
+        {
+            auto a = d[i];
+            assert(a.x >= 0 && a.y >= 0 && a.width && a.height && a.x + a.width <= 780 && a.y + a.height <= 285);
+            area += a.width * a.height;
+            for (int y = a.y; y < a.y + a.height; ++y)
+            {
+                auto start = y * 790 + a.x;
+                std::copy_n(pixels.data() + start, a.width, shown.data() + start);
+            }
+        }
+        if (partial)
+            assert(area > 0 && area < 780 * 285 / 2);
+        assert(shown == pixels && shown == picture());
+    }
+    void tap(int x, int y)
+    {
+        assert(screen->touch(plug, 0, x, y));
+        assert(screen->touch(plug, 2, x, y));
+    }
+    void wakeTest(const std::vector<uint32_t>& base)
+    {
+        // Draw across the glass from the title, without editing a dial.
+        auto next = base, presented = base;
+        sixteen_screen_surface_t s{sizeof(s), 2, next.data(), 780, 285, 790, 0, UINT32_MAX - 110};
+        auto render = [&](unsigned capacity)
+        {
+            sixteen_screen_rect_t d[SIXTEEN_SCREEN_MAX_DIRTY]{};
+            auto n = screen->render(plug, &s, false, d, capacity);
+            assert(n <= capacity);
+            for (unsigned i = 0; i < n; ++i)
+            {
+                auto a = d[i];
+                assert(a.x >= 0 && a.y >= 0 && a.width && a.height && a.x + a.width <= 780 && a.y + a.height <= 285);
+                if (capacity > 1)
+                    assert(a.width * a.height < 780 * 285 / 4);
+                for (int y = a.y; y < a.y + a.height; ++y)
+                    std::copy_n(next.data() + y * 790 + a.x, a.width, presented.data() + y * 790 + a.x);
+            }
+            assert(next == presented);
+            auto full = base;
+            s.pixels = full.data();
+            assert(screen->render(plug, &s, true, d, 1) == 1 && full == next);
+            s.pixels = next.data();
+            return n;
+        };
+        auto visible = [&](int x, int y)
+        {
+            for (int j = std::max(0, y - 12); j <= std::min(284, y + 12); ++j)
+                for (int i = std::max(0, x - 12); i <= std::min(779, x + 12); ++i)
+                    if (base[j * 790 + i] != next[j * 790 + i])
+                        return true;
+            return false;
+        };
+        assert(screen->touch(plug, SIXTEEN_TOUCH_DOWN, 70, 31));
+        for (int j = 0; j < 16; ++j)
+        {
+            // Many input packets per render. The leading edge must arrive
+            // on this frame, even when the host throttles the display.
+            for (int k = 0; k < 20; ++k)
+                assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, 116 + j * 20 + k, 120));
+            s.now_ms += j < 12 ? 33 : 100;
+            assert(render(j % 2 ? 16 : 1) && visible(135 + j * 20, 120));
+            if (j == 11)
+                assert(visible(310, 100) && !visible(135, 120));
+        }
+        for (int k = 0; k < 8; ++k)
+        {
+            int x = k & 1 ? 779 : 0, y = k & 2 ? 284 : 0;
+            assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, x, y));
+            s.now_ms += 33;
+            assert(render(16) && visible(x, y));
+        }
+        // A stationary finger settles even with a little sensor noise.
+        assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, 778, 283));
+        s.now_ms += 500;
+        assert(render(16) && next == base);
+        assert(render(16) == 0);
+        assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, 552, 118));
+        assert(screen->touch(plug, SIXTEEN_TOUCH_UP, 552, 118));
+        s.now_ms += 33;
+        assert(render(16) && visible(552, 118));
+        assert(!screen->touch(plug, SIXTEEN_TOUCH_MOVE, 72, 140));
+        s.now_ms += 400;
+        assert(render(16) && next == base);
+        assert(render(16) == 0);
+        puts("PASSED drag wake, coalescing, boundaries, clock wrap, held rest, release and redraw parity");
+    }
+    void rippleTest()
+    {
+        tap(747, 265); // The lower-right corner reselects SPACE without changing the preset.
+        auto base = picture(), next = base;
+        sixteen_screen_surface_t s{sizeof(s), 2, next.data(), 780, 285, 790, 0, 0};
+        sixteen_screen_rect_t d[16]{};
+        // Touch the pool, then exercise wraparound, rapid retriggers and
+        // the upper corners. UP is independent of the animation lifetime.
+        uint32_t now = UINT32_MAX - 60;
+        for (int x : {390, 0, 779, 390})
+        {
+            int y = x == 390 ? 125 : x == 779 ? 284 : 0;
+            screen->touch(plug, SIXTEEN_TOUCH_DOWN, x, y);
+            screen->touch(plug, SIXTEEN_TOUCH_UP, x, y);
+            s.now_ms = now;
+            screen->render(plug, &s, false, d, 16);
+            assert(next == base);
+            for (int j = 1; j <= (x == 390 ? 14 : 4); ++j)
+            {
+                auto prev = next;
+                s.now_ms = now += 33;
+                assert(screen->render(plug, &s, false, d, 1) == 1);
+                auto a = d[0];
+                assert(a.x >= 0 && a.y >= 0 && a.width <= 113 && a.height <= 113 && a.x + a.width <= 780 &&
+                       a.y + a.height <= 285);
+                for (int i = a.y; i < a.y + a.height; ++i)
+                    std::copy_n(next.data() + 790 * i + a.x, a.width, prev.data() + 790 * i + a.x);
+                assert(prev == next);
+                if (j == 3)
+                    assert(next != base);
+            }
+        }
+        s.now_ms = now + 100;
+        assert(screen->render(plug, &s, false, d, 1) == 1 && next == base);
+        assert(screen->render(plug, &s, false, d, 1) == 0);
+        wakeTest(base);
+        tap(32, 265);
+        puts("PASSED ripple clipping, retrigger, time wrap, rectangle coverage and idle restore");
+    }
+    void panel()
+    {
+        reset();
+        sound(0);
+        screen->on_open(plug, 780, 285);
+        event(CLAP_EVENT_NOTE_ON, 60);
+        play(17400);
+        const char* names[] = {"gate",   "pulse", "arp",  "pads", "play", "saw",
+                               "filter", "env",   "lfo1", "lfo2", "echo", "space"};
+        static_assert(std::size(names) == pageCount);
+        auto page = [&](int i) { tap(65 * i + 32, 265); };
+        for (int i = 0; i < pageCount; ++i)
+        {
+            page(i);
+            picture(names[i]);
+        }
+        tap(320, 35);
+        for (int i = 0; i < pageCount; ++i)
+        {
+            page(i);
+            picture(("guide-" + std::string(names[i])).c_str());
+        }
+        page(0);
+        tap(25, 171);
+        assert(value(pattern) == 0);
+        assert(screen->selector_push(plug));
+        picture("sounds");
+        assert(screen->selector_push(plug));
+        // The dial follows a drag without jumping to the initial touch point.
+        page(5);
+        double start = value(detune);
+        tap(65, 76);
+        assert(value(detune) == start);
+        assert(screen->touch(plug, SIXTEEN_TOUCH_DOWN, 65, 123));
+        assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, 68, 94));
+        assert(screen->touch(plug, SIXTEEN_TOUCH_UP, 68, 94));
+        assert(std::abs(value(detune) - start - 20) < .001);
+        tap(615, 123);
+        assert(value(subWave) == 1);
+        tap(552, 224);
+        assert(value(subWave) == 0);
+        // Repeat at half size, including the column boundaries and last preset.
+        screen->on_close(plug);
+        screen->on_open(plug, 390, 142);
+        tap(178, 132);
+        tap(260, 55);
+        assert(value(subWave) == 2);
+        tap(315, 17);
+        tap(389, 141);
+        assert(value(detune) == 72 && value(spread) == 98);
+        screen->on_close(plug);
+        screen->on_open(plug, 780, 285);
+        // Compare incremental playback redraws with a freshly painted page.
+        for (int i : {0, 1, 2, 3})
+        {
+            sound(i == 2 ? 1 : 0);
+            event(CLAP_EVENT_NOTE_ON, 60, 5);
+            play(1200);
+            page(i);
+            auto moved = picture();
+            if (i == 3)
+                event(CLAP_EVENT_NOTE_ON, 64, 6);
+            play(5200);
+            update(moved, SIXTEEN_SCREEN_MAX_DIRTY, true);
+            page(5);
+            picture();
+            page(i);
+            assert(moved == picture());
+            event(CLAP_EVENT_NOTE_CHOKE, -1, -1);
+            play(64);
+        }
+        sound(0);
+        tap(754, 34);
+        assert(value(arp) == 3);
+        tap(508, 34);
+        assert(value(arp) == 0);
+        page(0);
+        tap(390, 125);
+        assert(value(pattern) == 0);
+        rippleTest();
+        // Sweep the numbered keys across both banks. The pool is inert.
+        for (int i = 0; i < 16; ++i)
+        {
+            int x = (i < 8 ? 25 : 461) + (i % 8) * 42;
+            auto id = Id(step0 + i);
+            tap(x, 117);
+            assert(value(id) == 2);
+            tap(x, 171);
+            assert(value(id) == 0);
+        }
+        sound(0);
+        auto retained = picture();
+        page(5);
+        update(retained, 1);
+        set(detune, 44);
+        update(retained, SIXTEEN_SCREEN_MAX_DIRTY, true);
+        set(detune, 36);
+        update(retained, 1, true);
+        tap(320, 35);
+        update(retained, 1);
+        page(4);
+        update(retained, SIXTEEN_SCREEN_MAX_DIRTY);
+        tap(320, 35);
+        update(retained, 1);
+        tap(625, 35);
+        update(retained, 1);
+        tap(625, 35);
+        page(0);
+        sound(0);
+        update(retained, 1);
+        puts("PASSED retained surface, partial rectangles, single-region fallback and full refresh");
+        puts("PASSED twelve pages, selector, scaled touches, dial gestures, both gate banks and playback redraws");
+        tap(29, 169);
+        play(64);
+        assert(value(pattern) == 8 && value(step0) == 0 && changed >= 2);
+        tap(226, 265);
+        assert(screen->touch(plug, 0, 22, 140));
+        play(64);
+        screen->on_close(plug);
+        event(CLAP_EVENT_NOTE_CHOKE, -1, -1);
+        play(64);
+        assert(l.back() == 0 && r.back() == 0);
+    }
+    void roundTrip()
+    {
+        std::vector<uint8_t> bytes;
+        clap_ostream os{&bytes, [](const clap_ostream* o, const void* data, uint64_t size) -> int64_t
+                        {
+                            auto* p = static_cast<const uint8_t*>(data);
+                            auto& v = *static_cast<std::vector<uint8_t>*>(o->ctx);
+                            size = std::min<uint64_t>(3, size);
+                            v.insert(v.end(), p, p + size);
+                            return size;
+                        }};
+        assert(state->save(plug, &os));
+        sound(1);
+        assert(value(pattern) == 0);
+        struct Reader
+        {
+            std::vector<uint8_t>& b;
+            size_t i = 0;
+        } reader{bytes};
+        clap_istream is{&reader, [](const clap_istream* i, void* out, uint64_t n) -> int64_t
+                        {
+                            auto& x = *static_cast<Reader*>(i->ctx);
+                            n = std::min<uint64_t>({2, n, x.b.size() - x.i});
+                            std::memcpy(out, x.b.data() + x.i, n);
+                            x.i += n;
+                            return n;
+                        }};
+        assert(state->load(plug, &is));
+        assert(value(pattern) == 8 && value(step0) == 0);
+        reader.i = 0;
+        bytes.pop_back();
+        assert(!state->load(plug, &is));
+        set(bank, 0);
+        set(original, 14);
+        sound(0);
+        assert(value(bank) == 0 && value(original) == 14);
+        set(bank, 2);
+        set(mood, 0);
+    }
+    uint64_t passage(int index, int block)
+    {
+        reset();
+        sound(index);
+        event(CLAP_EVENT_NOTE_ON, 60);
+        play(16873, block);
+        event(CLAP_EVENT_NOTE_ON, 61, 2);
+        event(CLAP_EVENT_NOTE_OFF, 60);
+        play(8451, block);
+        event(CLAP_EVENT_NOTE_OFF, 61, 2);
+        play(2631, block);
+        return checksum();
+    }
+    uint64_t checksum()
+    {
+        uint64_t hash = 1469598103934665603ull;
+        float peak = 0;
+        for (auto* side : {&l, &r})
+            for (float x : *side)
+            {
+                assert(std::isfinite(x) && std::abs(x) <= 1.0001f);
+                peak = std::max(peak, std::abs(x));
+                uint32_t bits;
+                std::memcpy(&bits, &x, 4);
+                hash = (hash ^ bits) * 1099511628211ull;
+            }
+        assert(peak > .01f);
+        return hash;
+    }
+    void stack()
+    {
+        reset();
+        sound(0);
+        set(arp, 7);
+        set(arpDiv, 0);
+        set(arpSwing, 17);
+        set(arpWidth, 79);
+        set(release, 620);
+        set(filter, 1);
+        set(target, 2);
+        set(pattern, 4);
+        set(swing, 9);
+        set(pump, 46);
+        set(pitch2, 8);
+        set(tone2, 10);
+        set(amp1, 12);
+        set(phaseMix, 35);
+        set(chorus, 42);
+        set(echo, 42);
+        set(feedback, 65);
+        set(reverb, 34);
+        set(tail, 6);
+        set(shimmer, 39);
+        event(CLAP_EVENT_NOTE_ON, 60);
+    }
+    void bench(const std::string& scene)
+    {
+        screen->on_open(plug, 780, 285);
+        stack();
+        bool cache = scene == "cache";
+        const bool xyHit = scene == "xyhit";
+        const bool xy = scene == "xy" || scene == "xyarp" || scene == "xytone";
+        if (xy || xyHit)
+        {
+            tap(396, 34);
+            if (scene == "xyarp" || scene == "xytone")
+                tap(60, scene == "xyarp" ? 152 : 205);
+        }
+        bool split = scene == "split";
+        if (scene == "pad")
+            set(arp, 0);
+        if (scene == "reset")
+        {
+            play(64 * 280, 64);
+            stack(); // The previous room, delay, chorus and pitch shifter all contain audio.
+        }
+        else if (!cache)
+            play(64 * 2500, 256);
+        const int warm = scene == "reset" ? 0 : 48;
+        for (int i = 0; i < (cache || xyHit ? 129 : warm + 480); ++i)
+        {
+            auto replace = [&](int at, int pad)
+            {
+                event(CLAP_EVENT_NOTE_OFF, -1, -1, at);
+                event(CLAP_EVENT_NOTE_ON, 60 + pad % 16, i * 64 + at + 2, at);
+            };
+            if (split || (i && i % 80 == 48) || (scene == "reset" && i == 1))
+            {
+                int offset = split ? 1 + i % 15 : 7;
+                replace(offset, i / 8 + 1);
+                if (scene == "burst" || cache || xyHit)
+                    replace(offset + 12, i / 8 + 2);
+            }
+            // Cross a rate boundary on callback 128, just before two
+            // chord replacements at samples 7 and 19. Keep the FX tails hot.
+            if (xyHit && i % 23 == 13)
+                assert(screen->touch(plug, i == 13 ? 0 : 1, 164 + i / 23 * 60, 230 - i / 23 * 28));
+            if (xy && i % 23 == 0)
+                assert(screen->touch(plug, i ? 1 : 0, 152 + i / 23 * 27, 150 + int(66 * std::sin(.018 * i))));
+            play(64, 64, i >= warm);
+        }
+        printf("%s stereo %016llx\n", scene.c_str(), (unsigned long long)checksum());
+        screen->on_close(plug);
+    }
+    uint64_t stress(int block, const std::string& path = "")
+    {
+        stack();
+        for (int i = 0; i < 14; i++)
+        {
+            play(i % 3 == 1 ? 12 : 19483, block);
+            event(CLAP_EVENT_NOTE_OFF, -1, -1);
+            event(CLAP_EVENT_NOTE_ON, 60 + (3 * i + 1) % 16, i + 2);
+        }
+        play(65817, block);
+        event(CLAP_EVENT_NOTE_OFF, -1, -1);
+        play(19517, block);
+        if (!path.empty())
+            assert(writeWav(path.c_str(), l, r, 44100));
+        return checksum();
+    }
+    // Dry tones isolate oscillator and filter changes from the synced effects.
+    void probe(const std::string& dir)
+    {
+        auto clean = [&]()
+        {
+            reset();
+            sound(0);
+            for (Id id : {depth, pump, bounce, tone1, pan2, chorus, echo, reverb, phaseMix, contour, tracking,
+                          sensitivity, resonance})
+                set(id, 0);
+            set(cutoff, 100);
+            set(sustain, 100);
+            set(volume, 55);
+        };
+        auto save = [&](const char* name)
+        {
+            checksum();
+            assert(writeWav((dir + "/" + name + ".wav").c_str(), l, r, 44100));
+        };
+        clean();
+        set(mode, 1);
+        set(detune, 0);
+        set(mix, 0);
+        set(sub, 0);
+        set(spread, 0);
+        event(CLAP_EVENT_NOTE_ON, 93);
+        play(66150);
+        save("high");
+        clean();
+        set(mode, 1);
+        set(detune, 76);
+        set(sub, 0);
+        event(CLAP_EVENT_NOTE_ON, 69);
+        play(110250);
+        save("lead");
+        clean();
+        set(mode, 0);
+        set(cutoff, 82);
+        for (int k : {60, 61, 63, 62})
+        {
+            event(CLAP_EVENT_NOTE_OFF, -1, -1);
+            event(CLAP_EVENT_NOTE_ON, k, k);
+            play(38348);
+        }
+        event(CLAP_EVENT_NOTE_OFF, -1, -1);
+        play(22050);
+        save("open");
+
+        // Four bars of natural beating with gate, sub, modulation and effects off.
+        auto hold = [&](bool chord, const char* file)
+        {
+            clean();
+            set(mode, chord ? 0 : 1);
+            set(detune, 57);
+            set(sub, 0);
+            set(cutoff, 82);
+            event(CLAP_EVENT_NOTE_ON, chord ? 60 : 69);
+            play(int(std::llround(16 * 44100 * 60 / tempo)));
+            event(CLAP_EVENT_NOTE_OFF, -1, -1);
+            play(11025);
+            save(file);
+        };
+        hold(false, "held-a");
+        hold(true, "held-dawn");
+    }
+    void demos()
+    {
+        for (int index = 0; index < presetCount; ++index)
+        {
+            reset();
+            sound(index);
+            int id = 0;
+            for (int k : {60, 61, 63, 62})
+            {
+                if (id)
+                    event(CLAP_EVENT_NOTE_OFF, -1, -1);
+                event(CLAP_EVENT_NOTE_ON, k, ++id);
+                play(int(std::llround(id * 4 * 44100 * 60 / tempo) - now));
+            }
+            event(CLAP_EVENT_NOTE_OFF, -1, -1);
+            play(66150);
+            double sum = 0, cor = 0, peak = 0;
+            for (size_t i = 0; i < l.size(); ++i)
+            {
+                for (double x : {l[i], r[i]})
+                {
+                    assert(std::isfinite(x));
+                    peak = std::max(peak, std::abs(x));
+                    sum += x * x;
+                }
+                cor += l[i] * r[i];
+            }
+            printf("%-16s peak %+.2f dBFS RMS %+.2f dBFS stereo %.2f\n", presetTable[index].name, 20 * log10(peak),
+                   10 * log10(sum / (l.size() * 2)), 2 * cor / sum);
+            assert(writeWav(("build/" + std::string(presetTable[index].key) + ".wav").c_str(), l, r, 44100));
+        }
+    }
+};
+void harmony()
+{
+    Patch p{};
+    for (auto& a : paramTable)
+        p[a.id] = a.def;
+    int count = 0;
+    for (int b = 0; b < 3; ++b)
+    {
+        p[bank] = b;
+        for (int j = 0; j <= paramTable[original + b].max; ++j)
+        {
+            p[original + b] = j;
+            for (int k = 0; k < (b == 2 ? 25 : 12); ++k)
+            {
+                if (b == 2)
+                    p[shift] = k - 12;
+                else
+                    p[key] = k;
+                for (int i = 0; i < 16; ++i)
+                {
+                    auto c = chord(p.data(), i);
+                    assert(c.count == 8);
+                    auto src = performanceChord(progression(p.data()), Voicing::open, int(p[key]), i,
+                                                b == 2 ? j + 1 : 0, int(p[shift]));
+                    assert((src.note[0] - c.note[0]) % 12 == 0);
+                    for (int t = 0; t < src.count; ++t)
+                        assert(std::find(c.note, c.note + 8, src.note[t]) != c.note + 8);
+                    expand(src);
+                    assert(src.hasBass == c.hasBass && !std::memcmp(src.note, c.note, 8));
+                    if (!i && b == 2 && !j && k == 12)
+                    {
+                        printf("Dawn 1 MIDI pitches");
+                        for (auto pitch : c.note)
+                            printf(" %d", pitch);
+                        puts("");
+                    }
+                    for (int a = 1; a < 8; ++a)
+                        assert(c.note[a] > c.note[a - 1]);
+                    ++count;
+                }
+            }
+        }
+    }
+    printf("Checked %d Trance 8 voicings\n", count);
+}
+void rhythmsTest()
+{
+    Engine engine;
+    engine.prepare(44100);
+    for (auto& a : paramTable)
+        engine.p[a.id] = a.def;
+    float l[64], r[64];
+    engine.noteOn(60, 1, 0);
+    auto voices = [&]()
+    {
+        int n = 0;
+        for (auto& v : engine.voices)
+            if (v.owner)
+                ++n;
+        return n;
+    };
+    engine.render(l, r, 64);
+    assert(voices() == 8);
+    for (int i = 0; i < 120; ++i)
+    {
+        engine.noteOn(60 + i % 16, 1, 0, i);
+        engine.render(l, r, 64);
+        assert(voices() == 8);
+        for (auto& v : engine.voices)
+            assert(v.owner == engine.seq);
+        for (int j = 0; j < 64; ++j)
+            assert(std::isfinite(l[j]) && std::isfinite(r[j]));
+    }
+    engine.noteOff(-1, -1, -1, true);
+    assert(!voices());
+    engine.set(arp, 1);
+    engine.transport(true, true, 0, 120);
+    engine.noteOn(60, 1, 0);
+    engine.render(l, r, 1);
+    assert(engine.age == 120 * 8 + 8 + 1);
+    assert(engine.lastArp == 0 && engine.stepIndex() == 0);
+    // 120 BPM sixteenth notes fall every 5512.5 samples. The second starts
+    // on frame 5513 and the third lands exactly at 11025, even across splits.
+    auto run = [&](int n)
+    {
+        while (n > 0)
+        {
+            int part = std::min(n, 37);
+            engine.render(l, r, part);
+            n -= part;
+        }
+    };
+    run(5512);
+    assert(engine.lastArp == 0);
+    run(1);
+    assert(engine.lastArp == 1);
+    run(5511);
+    assert(engine.lastArp == 1);
+    run(1);
+    assert(engine.lastArp == 2);
+    engine.transport(true, true, 3.5, 147);
+    run(1);
+    assert(engine.stepIndex() == 14 && engine.lastArp == 14);
+    engine.transport(true, true, 0, 147);
+    run(1);
+    assert(!engine.stepIndex() && !engine.lastArp);
+    engine.set(arpSwing, 50);
+    engine.set(swing, 50);
+    engine.set(arpDiv, 3);
+    engine.set(division, 3);
+    engine.transport(true, true, 0, 147);
+    run(7500);
+    assert(!engine.lastArp);
+    run(1);
+    assert(engine.lastArp == 1);
+    engine.controller(120, 0, 0);
+    assert(engine.asleep);
+    engine.set(arp, 0);
+    engine.set(mode, 1);
+    for (int key = 60; key < 69; ++key)
+        engine.noteOn(key, 1, 0);
+    run(64);
+    assert(voices() == 8);
+    engine.controller(123, 0, 0);
+    for (auto& v : engine.voices)
+        assert(v.released);
+    puts("PASSED eight-voice stealing, arp timing, swing, tempo and locate");
+}
+// The shared signal correction must not wait for a delayed voice or restart
+// when that voice is stolen again. Legato must leave phase and filter intact.
+void transitionTests()
+{
+    Engine e;
+    e.prepare(44100);
+    for (auto& param : paramTable)
+        e.p[param.id] = param.def;
+    for (Id id : {depth, pump, bounce, tone1, pan2, echo, chorus, reverb, phaseMix})
+        e.set(id, 0);
+    float l[64], r[64];
+    e.noteOn(60, 1, 0);
+    for (int i = 0; i < 90; ++i)
+        e.render(l, r, 64);
+    auto old = e.voices[0];
+    e.set(glide, 240);
+    e.noteOn(61, 1, 0);
+    assert(old.level == e.voices[0].level && old.note == e.voices[0].note);
+    assert(!std::memcmp(old.saw.phase, e.voices[0].saw.phase, sizeof(old.saw.phase)));
+    e.render(l, r, 64);
+    const auto prevL = l[63], prevR = r[63];
+    e.set(glide, 0);
+    e.set(strum, 12);
+    e.noteOn(62, 1, 0);
+    e.noteOn(63, 1, 0);
+    e.render(l, r, 64);
+    assert(std::abs(prevL - l[0]) < .009f && std::abs(prevR - r[0]) < .009f);
+    assert(e.voices[1].delay > 0);
+    e.set(arp, 7);
+    for (int i = 0; i < 32; ++i)
+        e.noteOn(60 + i % 16, 1, 0, i + 10);
+    e.set(strum, 0);
+    auto age = e.age;
+    e.set(arp, 0);
+    assert(e.age == age + 8);
+    for (auto& v : e.voices)
+        assert(v.owner == e.seq && !v.delay);
+    e.reset();
+    e.set(pump, 100);
+    e.set(arp, 7);
+    e.set(arpDiv, 0);
+    e.set(arpSwing, 17);
+    e.set(arpWidth, 79);
+    e.set(release, 620);
+    e.set(phaseMix, 35);
+    e.set(chorus, 42);
+    e.set(echo, 42);
+    e.set(reverb, 34);
+    e.set(shimmer, 39);
+    e.set(depth, 95);
+    e.set(target, 2);
+    e.set(filter, 1);
+    e.set(pitch2, 8);
+    e.set(tone2, 10);
+    e.transport(true, true, 0, 138);
+    e.noteOn(60, 1, 0);
+    bool open = false, closed = false;
+    int attacks = 0;
+    for (int i = 0; i < 1800; ++i)
+    {
+        if (i == 700)
+            e.transport(true, true, 0, 173);
+        if (i == 1100)
+            e.transport(true, true, -.5, 119);
+        if (i % 211 == 27)
+            e.noteOn(60 + i % 16, 1, 0, i);
+        auto age = e.age;
+        e.render(l, r, 64);
+        for (auto& v : e.voices)
+            assert(v.owner == e.seq && v.level > 0);
+        for (int j = 0; j < 64; ++j)
+            assert(std::isfinite(l[j]) && std::isfinite(r[j]) && std::abs(l[j]) <= 1 && std::abs(r[j]) <= 1);
+        open |= e.gate > .95f;
+        closed |= e.gate < .05f;
+        if (e.age != age)
+            ++attacks;
+    }
+    assert(open && closed && attacks > 40);
+    printf("PASSED phase continuity, strum handoffs, arp restore, %d stacked attacks and eight voices through gates "
+           "and seeks\n",
+           attacks);
+}
+
+// A reused delay must emit the same interpolation results as a clean one,
+// including over the ring seam, automation and one-frame render fragments.
+void staleTest()
+{
+    DelayLine d;
+    d.allocate(128);
+    for (unsigned at : {0u, 1u, 57u, 127u})
+        for (unsigned fill : {0u, 9u, 47u, 88u, 122u, 128u})
+            for (float step : {-.75f, -.5f, -.006f, 0.f, .23f, .5f, .61f})
+                for (unsigned push : {0u, 1u})
+                    for (unsigned n : {1u, 2u, 7u, 16u})
+                    {
+                        d.at = at;
+                        d.fill = fill;
+                        std::fill_n(d.data(), 128, -1.f);
+                        for (unsigned j = 0; j < fill; ++j)
+                            d.data()[(at - 1 - j) & 127] = 1;
+                        for (float delay : {32.25f, 67.98f, 104.2f})
+                        {
+                            d.silenceStaleMoving(delay, step, push, n);
+                            for (unsigned i = 0; i < n; ++i, delay += step)
+                                for (unsigned tap : {unsigned(delay), unsigned(delay) + 1})
+                                {
+                                    int age = int(tap) - int(i + push);
+                                    assert(d.data()[(at - 1 - age) & 127] == (age < int(fill) ? 1.f : 0.f));
+                                }
+                        }
+                    }
+    puts("PASSED effect ring reset and interpolation");
+}
+
+// Compare sparse ramps with the full per-tick scan, including the upper
+// 32-bit word, overlapping moves, changes after settling and re-priming.
+static void rampTest()
+{
+    Engine engine;
+    engine.prepare(44100);
+    for (const auto& p : paramTable)
+        engine.p[p.id] = p.def;
+    Patch reference = engine.p;
+    const float factor = 2000.f / engine.rate;
+    for (int tick = 0; tick < 1600; ++tick)
+    {
+        if (tick == 1 || tick == 501)
+            for (unsigned id = detune; id < step0; ++id)
+                engine.set(id, tick == 1 ? paramTable[id].max : paramTable[id].def);
+        if (tick == 80 || tick == 520)
+            engine.set(cutoff, tick == 80 ? 21 : 64);
+        if (tick == 525)
+            engine.panic();
+        if (tick == 900)
+        {
+            engine.set(detune, 63);
+            engine.set(shimmer, 51);
+        }
+        if (!engine.primed)
+            reference = engine.p;
+        else
+            for (unsigned i = detune; i < step0; ++i)
+            {
+                const float old = reference[i], target = engine.p[i];
+                reference[i] = paramTable[i].kind == Kind::continuous ? old + (target - old) * factor : target;
+            }
+        engine.controlTick();
+        assert(engine.smooth == reference);
+        SawShape shape;
+        shape.update(reference.data());
+        const auto& current = engine.mod.shape;
+        assert(current.waveform == shape.waveform && current.low == shape.low && current.center == shape.center);
+        assert(current.side == shape.side && current.stereo == shape.stereo);
+        assert(std::equal(std::begin(shape.ratio), std::end(shape.ratio), current.ratio));
+    }
+    assert(!engine.smoothing);
+    puts("PASSED control ramps and Super Saw shape against a full scan");
+}
+
+void stackTest()
+{
+    Patch patch{};
+    for (const auto& a : paramTable)
+        patch[a.id] = a.def;
+    // Default Mix 77 and Stereo 80 from the original instrument.
+    SawShape shape;
+    shape.update(patch.data());
+    assert(std::abs(shape.center - .5715318f) < 1e-6f);
+    assert(std::abs(shape.side - .59578224f) < 1e-6f);
+    assert(std::abs(shape.stereo - .38130064f) < 1e-6f);
+
+    Saw a;
+    uint32_t seed = 17;
+    a.restart(seed);
+    uint32_t expected = 17;
+    for (auto phase : a.phase)
+    {
+        expected = expected * 1664525u + 1013904223u;
+        assert(phase == expected);
+    }
+    a.tune(440, 44100, shape);
+    const auto center = a.delta[3];
+    assert(center == uint32_t(440 * (4294967296.f / 44100)) && 2 * a.delta[7] == center);
+    assert(a.delta[0] < a.delta[5] && a.delta[5] < a.delta[2] && a.delta[2] < center);
+    assert(a.delta[4] > a.delta[1] && a.delta[1] > a.delta[6] && a.delta[6] > center);
+
+    // Force all seven ramps across the signed phase boundary together.
+    // The hard edge is part of the original sound, including on high notes.
+    Saw edgeSaw;
+    SawShape edgeShape;
+    edgeShape.center = 1;
+    for (auto& phase : edgeSaw.phase)
+        phase = 0x7e000000u;
+    for (auto& delta : edgeSaw.delta)
+        delta = 0x01000000u;
+    Stereo edgeSamples[tickSize];
+    edgeSaw.generate(edgeSamples, 2, edgeShape);
+    for (int channel : {0, 1})
+    {
+        assert(edgeSamples[0][channel] == 127.f / 128);
+        assert(edgeSamples[1][channel] == -1);
+    }
+
+    for (int det : {0, 57, 100})
+        for (int wave : {0, 1, 2})
+        {
+            patch[detune] = det;
+            patch[subWave] = wave;
+            auto b = a;
+            for (int i = 0; i < 16; ++i)
+            {
+                Stereo wide[tickSize], mono[tickSize];
+                patch[spread] = 100;
+                shape.update(patch.data());
+                a.tune(440, 44100, shape);
+                a.generate(wide, tickSize, shape);
+                patch[spread] = 0;
+                shape.update(patch.data());
+                b.tune(440, 44100, shape);
+                b.generate(mono, tickSize, shape);
+                for (int j = 0; j < tickSize; ++j)
+                {
+                    assert(mono[j][0] == mono[j][1]);
+                    assert(std::abs(.5f * (wide[j][0] + wide[j][1]) - mono[j][0]) < 1e-6f);
+                }
+            }
+        }
+    // An event can cut any of the four-sample groups short. Compare the
+    // samples and phase accumulators after every possible split of a tick.
+    for (int wave : {0, 1, 2})
+    {
+        patch[subWave] = wave;
+        shape.update(patch.data());
+        a.tune(8613, 44100, shape);
+        Saw whole = a;
+        Stereo reference[tickSize];
+        whole.generate(reference, tickSize, shape);
+        for (int n = 1; n < tickSize; ++n)
+        {
+            Saw split = a;
+            Stereo first[tickSize], rest[tickSize];
+            split.generate(first, n, shape);
+            split.generate(rest, tickSize - n, shape);
+            assert(!std::memcmp(first, reference, n * sizeof(Stereo)));
+            assert(!std::memcmp(rest, reference + n, (tickSize - n) * sizeof(Stereo)));
+            assert(!std::memcmp(split.phase, whole.phase, sizeof(whole.phase)));
+        }
+    }
+    puts("PASSED all oscillator split points for saw, square and triangle subs");
+    puts("PASSED original saw mix, raw wraps, independent phases, tuning and mono fold");
+}
+
+// Removing the last live slot must keep earlier notes reachable, even
+// after a hole is reused or the oldest group is stolen at capacity.
+void heldTest()
+{
+    Engine e;
+    e.prepare(44100);
+    for (const auto& param : paramTable)
+        e.p[param.id] = param.def;
+    e.set(arp, 7);
+    for (int i = 0; i < 33; ++i)
+        e.noteOn(60, 1, 0, i);
+    assert(e.heldEnd == 32 && e.latest()->noteId == 32);
+    e.noteOff(60, 0, 12);
+    e.noteOff(60, 0, 31);
+    assert(e.heldEnd == 31 && e.latest()->noteId == 32);
+    e.noteOn(61, 1, 0, 33);
+    assert(e.latest() == e.held + 12);
+    e.controller(64, 127, 0);
+    e.noteOff(-1, 0, -1);
+    assert(e.latest() && e.latest()->noteId == 33);
+    e.controller(64, 0, 0);
+    assert(!e.latest() && e.heldEnd == 0);
+    e.noteOn(60, 1, 0);
+    e.noteOff(-1, -1, -1);
+    assert(!e.latest() && e.heldEnd == 0);
+    e.noteOn(60, 1, 0);
+    e.panic();
+    assert(!e.latest() && e.heldEnd == 0);
+    puts("PASSED held note priority, capacity, slot reuse, sustain and panic");
+}
+
+// Compare performance gestures to independent edits of the advertised
+// targets, including restoration to a parameter edited under a held point.
+static void xyTest(const char* path)
+{
+    Host touch(path), manual(path);
+    touch.screen->on_open(touch.plug, 780, 285);
+    touch.sound(0);
+    touch.tap(396, 34);
+    touch.picture("xy");
+    touch.tap(320, 34);
+    touch.picture("guide-xy");
+    touch.tap(342, 218);
+    touch.tap(59, 154);
+    touch.picture("xy-arp");
+    touch.tap(59, 207);
+    touch.picture("xy-tone");
+    touch.tap(59, 260);
+    touch.picture("xy-hold");
+    touch.tap(59, 260);
+    auto gesture = [&](int phase, int x, int y) { assert(touch.screen->touch(touch.plug, phase, x, y)); };
+    auto compare = [&](int n)
+    {
+        touch.play(n);
+        manual.play(n);
+        assert(touch.l == manual.l && touch.r == manual.r);
+    };
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        for (auto* h : {&touch, &manual})
+        {
+            h->reset();
+            h->sound(mode == 1 ? 1 : 0);
+            h->event(CLAP_EVENT_NOTE_ON, 60);
+        }
+        compare(2000);
+        touch.tap(60, 98 + mode * 53);
+        if (mode == 1)
+            touch.tap(60, 260);
+        auto image = touch.picture();
+        const int rates[] = {8, 5, 3, 2, 1, 0};
+        for (int i = 0; i < 6; ++i)
+        {
+            int x = 175 + i * 110, y = 243 - i * 34;
+            gesture(i ? 1 : 0, x, y);
+            float up = float(243 - y) / 171;
+            if (mode != 2)
+            {
+                manual.set(arp, 3);
+                manual.set(arpDiv, rates[i]);
+            }
+            else
+                manual.set(detune, 100.f * (x - 120) / 659);
+            if (mode == 1)
+                manual.set(arpWidth, 8 + 92 * up);
+            else
+                manual.set(cutoff, 18 + 82 * up);
+            compare(5003);
+            touch.update(image, i % 2 ? 16 : 1);
+            if (!i && !mode)
+            {
+                gesture(1, 232, y); // Stay on 1/4 when wavering at the border.
+                compare(11000);
+            }
+        }
+        assert(touch.value(arp) == (mode == 1 ? 3 : 0) && touch.value(arpDiv) == 2);
+        if (mode != 1)
+            touch.set(cutoff, 41);
+        gesture(2, 725, 73);
+        if (mode == 1)
+        {
+            compare(12000); // HOLD keeps both axes after lift.
+            touch.tap(60, 260);
+        }
+        for (Id id : {arp, arpDiv, arpWidth, cutoff, detune})
+            manual.set(id, touch.value(id));
+        compare(15000);
+        assert(!touch.changed);
+    }
+    touch.tap(396, 34);
+    touch.screen->on_close(touch.plug);
+    puts("PASSED XY rate lanes, detune, cutoff, arp length, hysteresis, release, Hold and automation restore");
+}
+int main(int argc, char** argv)
+{
+    assert(argc >= 2);
+    Host h(argv[1]);
+    if (argc > 3 && std::string(argv[2]) == "bench")
+    {
+        h.bench(argv[3]);
+        return 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "stress")
+    {
+        auto hash = h.stress(64, argc > 3 ? argv[3] : "");
+        printf("stress %016llx\n", (unsigned long long)hash);
+        for (int block : {37, 128, 4096})
+            assert(h.stress(block) == hash);
+        return 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "bench")
+    {
+        for (int i = 0; i < 500; ++i)
+        {
+            if (i % 50 == 0)
+            {
+                h.event(CLAP_EVENT_NOTE_OFF, -1, -1);
+                h.event(CLAP_EVENT_NOTE_ON, 60 + i / 50, i, 7);
+            }
+            h.play(64, 64, i > 0);
+        }
+        return 0;
+    }
+    if (argc > 3 && std::string(argv[2]) == "probe")
+    {
+        h.probe(argv[3]);
+        return 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "demos")
+    {
+        h.demos();
+        return 0;
+    }
+    heldTest();
+    stackTest();
+    rampTest();
+    rhythmsTest();
+    transitionTests();
+    staleTest();
+    h.panel();
+    h.roundTrip();
+    xyTest(argv[1]);
+#ifndef __arm__
+    harmony();
+#endif
+    for (int i = 0; i < presetCount; ++i)
+    {
+        uint64_t h64 = h.passage(i, 64);
+        printf("audio %-16s %016llx\n", presetTable[i].key, (unsigned long long)h64);
+        auto base = h.l;
+        for (int n : {37, 128, 4096})
+            if (h.passage(i, n) != h64)
+            {
+                double err = 0;
+                int first = -1;
+                for (size_t k = 0; k < base.size(); ++k)
+                    if (base[k] != h.l[k])
+                    {
+                        if (first < 0)
+                            first = int(k);
+                        err = std::max(err, std::abs(double(base[k]) - h.l[k]));
+                    }
+                printf("Mismatch block %d first %d max %g\n", n, first, err);
+                assert(false);
+            }
+        if (i == 1 || i == 0)
+            assert(h.passage(i, 1) == h64);
+    }
+    h.reset();
+    h.sound(0);
+    h.event(CLAP_EVENT_NOTE_ON, 60);
+    h.play(3123);
+    h.event(CLAP_EVENT_NOTE_CHOKE, -1, -1, 13);
+    h.play(64);
+    for (auto* side : {&h.l, &h.r})
+    {
+        assert(std::abs((*side)[3123 + 13] - (*side)[3123 + 12]) < 1e-6f);
+        assert(side->back() == 0);
+    }
+    printf("PASSED panel, state, audio and block-size checks\n");
+}

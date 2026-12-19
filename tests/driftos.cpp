@@ -1,0 +1,219 @@
+// Optional integration test linked with DriftOS's Linux headless host libraries.
+#include "base/rt/RealtimeContract.h"
+#include "engine/BlockContext.h"
+#include "plugin/clap/DsoRegistry.h"
+#include "plugin/clap/Instance.h"
+#include "plugin/clap/PluginScreen.h"
+#include "plugin/clap/RemoteControls.h"
+#include "png.h"
+#include "../src/params.h"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+int main()
+{
+    using namespace plugin::clap;
+    DsoRegistry reg;
+    auto made = Instance::create(reg, "/work/build/Mist-preview.clap", "com.hdslave.riptide", Role::Instrument);
+    assert(made);
+    auto& i = *made.value();
+    assert(i.activate(44100.0));
+    PluginScreen screen(i);
+    RemoteControls rc(i);
+    assert(screen.open() && screen.version() == 2);
+    assert(rc.pageCount() == 12 && i.canLoadPresets());
+    engine::BlockContext ctx{};
+    ctx.playing = true;
+    ctx.bpm = 138;
+    float peak = 0;
+    int id = 0;
+    auto block = [&](bool strike = false)
+    {
+        base::rt::ScopedRealtimeThread rt;
+        if (strike)
+        {
+            engine::notes::NoteEvent e;
+            if (id)
+            {
+                e.kind = engine::notes::NoteKind::AllOff;
+                i.pushNote(e);
+                e.frame = 7;
+            }
+            e.kind = engine::notes::NoteKind::On;
+            e.key = 60 + (id % 16);
+            e.velocity = 110;
+            e.noteId = ++id;
+            i.pushNote(e);
+        }
+        float l[64]{}, r[64]{};
+        ctx.ppqEnd = ctx.ppqStart + 64 * ctx.bpm / 44100 / 60;
+        i.process(ctx, nullptr, nullptr, l, r);
+        for (auto* side : {l, r})
+            for (int j = 0; j < 64; ++j)
+            {
+                assert(std::isfinite(side[j]) && std::abs(side[j]) <= 1.0001f);
+                peak = std::max(peak, std::abs(side[j]));
+            }
+        ++ctx.blockIndex;
+        ctx.ppqStart = ctx.ppqEnd;
+    };
+    for (int b = 0; b < 280; ++b)
+        block(b == 0);
+    i.idle(400);
+    rc.idle(400);
+    assert(peak > .05f);
+    assert(!screen.frame(400).empty());
+    assert(writePng("build/driftos.png", screen.pixels(), screen.width(), screen.height(), screen.stride()));
+    // Land on a different page first. A repeat tap on the current
+    // page is allowed to leave the retained surface untouched.
+    assert(screen.touch(0, 11 * 65 + 32, 260));
+    screen.releaseTouch();
+    i.idle(450);
+    rc.idle(450);
+    assert(!screen.frame(450).empty());
+    for (int page = 0; page < 12; ++page)
+    {
+        int now = 500 + 100 * page;
+        assert(screen.touch(0, page * 65 + 32, 260));
+        screen.releaseTouch();
+        i.idle(now);
+        rc.idle(now);
+        assert(rc.pageIndex() == page);
+        for (int k = 0; k < 6; ++k)
+            assert(rc.paramFor(k, false));
+        assert(!screen.frame(now).empty());
+    }
+    assert(rc.turn(0, false, 3, 1800));
+    block();
+    i.idle(1850);
+    assert(screen.selectorTurn(1));
+    block();
+    i.idle(1900);
+    rc.endGestures();
+    block();
+    auto state = i.saveState();
+    assert(state && !state.value().empty());
+    std::printf("DriftOS opened screen v%d %dx%d, %d pages, %zu params, %zu state bytes, peak %.4f\n",
+                screen.version(), screen.width(), screen.height(), rc.pageCount(), i.params().size(),
+                state.value().size(), peak);
+    // Apply edits through the actual DriftOS queue, then keep the screen
+    // open through changes of tempo, filter tracking and room size.
+    assert(i.setValue(riptide::arp, 7));
+    assert(i.setValue(riptide::arpDiv, 0));
+    assert(i.setValue(riptide::depth, 92));
+    assert(i.setValue(riptide::target, 2));
+    assert(i.setValue(riptide::phaseMix, 34));
+    assert(i.setValue(riptide::chorus, 41));
+    assert(i.setValue(riptide::echo, 38));
+    assert(i.setValue(riptide::reverb, 34));
+    assert(i.setValue(riptide::shimmer, 40));
+    assert(i.setValue(riptide::release, 640));
+    assert(i.setValue(riptide::filter, 1));
+    peak = 0;
+    for (int b = 0; b < 8400; ++b)
+    {
+        if (b % 417 == 0)
+        {
+            ctx.bpm = 120 + b % 47;
+            assert(i.setValue(riptide::size, 45 + b % 46));
+            assert(i.setValue(riptide::tracking, b % 50));
+        }
+        block(b % 131 == 0);
+        if (b % 23 == 0)
+        {
+            int now = 2000 + b * 64 * 1000 / 44100;
+            i.idle(now);
+            rc.idle(now);
+            // Keep the screen active over the full effects stack. Start on
+            // the title so the gesture never changes a synth control.
+            if (b == 0)
+                assert(screen.touch(0, 67, 40));
+            else
+                assert(screen.touch(1, 40 + (b / 23 * 17) % 700, 125 + (b / 23 * 7) % 50));
+            screen.frame(now);
+        }
+    }
+    screen.releaseTouch();
+    assert(peak > .05f && i.value(riptide::arp) == 7 && i.hostThreadViolations() == 0);
+    // A held XY point is performance input. Check all three modes in
+    // DriftOS while notes and the full effects stack continue.
+    assert(screen.touch(0, 396, 34));
+    screen.releaseTouch();
+    assert(screen.touch(0, 59, 260));
+    screen.releaseTouch();
+    auto beforeXY = i.saveState();
+    assert(beforeXY);
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        assert(screen.touch(0, 59, 98 + 53 * mode));
+        screen.releaseTouch();
+        for (int frame = 0; frame < 48; ++frame)
+        {
+            assert(screen.touch(frame == 0 ? 0 : 1, 125 + frame * 13, 163 + int(67 * std::cos(.27 * frame))));
+            for (int k = 0; k < 23; ++k)
+                block(frame % 13 == 0 && k == 0);
+            int at = 14500 + 33 * (mode * 48 + frame);
+            i.idle(at);
+            rc.idle(at);
+            assert(!screen.frame(at).empty());
+        }
+        screen.releaseTouch();
+        block();
+        auto afterXY = i.saveState();
+        assert(afterXY && beforeXY.value() == afterXY.value());
+    }
+    assert(screen.touch(0, 396, 34));
+    screen.releaseTouch();
+    block();
+    assert(i.hostThreadViolations() == 0);
+    puts("DriftOS XY held gestures in all three modes, 3312 audio blocks, unchanged saved state");
+    assert(i.loadState(state.value()));
+    block(true);
+    i.idle(20000);
+    std::printf("DriftOS 8400 full-stack blocks, peak %.4f, state restored, no host thread violations\n", peak);
+    // No audio processing or idle events here. A touch must request its own
+    // follow-up frames and stop exactly on the original picture.
+    screen.invalidate();
+    assert(!screen.frame(20100).empty());
+    std::vector<uint32_t> resting(screen.pixels(), screen.pixels() + screen.height() * screen.stride());
+    for (bool loaded : {false, true})
+    {
+        int at = loaded ? 22000 : 20500, interval = loaded ? 100 : 33;
+        assert(screen.touch(0, 65, 126));
+        screen.releaseTouch();
+        screen.frame(at, loaded);
+        assert(!screen.frame(at + interval, loaded).empty());
+        assert(!std::equal(resting.begin(), resting.end(), screen.pixels()));
+        for (int ms = 2 * interval; ms <= 700; ms += interval)
+            screen.frame(at + ms, loaded);
+        assert(std::equal(resting.begin(), resting.end(), screen.pixels()));
+        auto total = screen.renders();
+        screen.frame(at + 900, loaded);
+        assert(total == screen.renders());
+    }
+    for (bool loaded : {false, true})
+    {
+        int at = loaded ? 27000 : 24000, interval = loaded ? 100 : 33;
+        assert(screen.touch(0, 60, 32));
+        screen.frame(at, loaded);
+        for (int j = 1; j <= 12; ++j)
+        {
+            assert(screen.touch(1, 70 + 49 * j, 125));
+            auto dirty = screen.frame(at += interval, loaded);
+            assert(!dirty.empty());
+            assert(!std::equal(resting.begin(), resting.end(), screen.pixels()));
+        }
+        screen.releaseTouch();
+        for (int j = 0; j < 12; ++j)
+            screen.frame(at += interval, loaded);
+        assert(std::equal(resting.begin(), resting.end(), screen.pixels()));
+        auto total = screen.renders();
+        screen.frame(at + 500, loaded);
+        assert(total == screen.renders());
+    }
+    puts("DriftOS tap and drag restored at normal and throttled cadence, then stopped requesting frames");
+    screen.close();
+    for (int b = 0; b < 8 && !i.detach(); ++b)
+        block();
+}
