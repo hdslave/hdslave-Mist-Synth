@@ -6,6 +6,7 @@ kit=${1:?Pass the path to sp16plugins}
 version=$(awk -F'"' '/^const clap_plugin_descriptor descriptor/ {d = 1} d && /^    "[0-9.]+",$/ {print $2; exit}' src/mist.cpp)
 test -n "$version"
 grep -Fq "Version **$version**" README.md
+LC_ALL=C grep -aFq "$version" build/Mist-sp16.clap || { echo "build/Mist-sp16.clap is not version $version: build it again" >&2; exit 1; }
 # Keep stale guide files and other local outputs out of the ZIP.
 stage=$(mktemp -d build/mist-package.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT

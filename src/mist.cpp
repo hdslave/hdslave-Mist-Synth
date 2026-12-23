@@ -990,6 +990,7 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
             s.prevY = y;
             s.prevX = x;
             s.dragValue = p.values[s.drag];
+            s.pulled = false;
             auto& a = paramTable[s.drag];
             if (a.kind != Kind::continuous)
             {
@@ -1050,6 +1051,15 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
     else if (s.drag >= 0)
     {
         auto& a = paramTable[s.drag];
+        // A stepped dial has moved at the tap. A finger may drift 25 pixels before that turns into a drag.
+        constexpr int drift = 25;
+        if (!down && a.kind != Kind::continuous && !s.pulled)
+        {
+            if (std::abs(s.prevY - y) <= drift)
+                return true;
+            s.pulled = true;
+            s.prevY += s.prevY > y ? -drift : drift;
+        }
         if (!down)
             p.change(s.drag, s.dragValue + (s.prevY - y) * ((a.max - a.min) > 32 ? (a.max - a.min) / 145.f : .1f));
     }

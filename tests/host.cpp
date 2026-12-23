@@ -347,6 +347,29 @@ struct Host
         assert(value(subWave) == 1);
         tap(552, 224);
         assert(value(subWave) == 0);
+        // A finger that drifts during a tap on a stepped dial steps it once; further on it drags, from there.
+        auto drift = [&](int x, int y, std::initializer_list<int> path)
+        {
+            assert(screen->touch(plug, SIXTEEN_TOUCH_DOWN, x, y));
+            for (int dy : path)
+                assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, x + 3, y + dy));
+            assert(screen->touch(plug, SIXTEEN_TOUCH_UP, x, y));
+        };
+        page(0);
+        for (int y : {200, 224})
+            for (int dy : {-25, -6, 12, 18})
+            {
+                const double was = value(pattern);
+                drift(100, y, {dy / 2, dy, dy / 2});
+                assert(value(pattern) == was + 1);
+                drift(20, y, {dy / 2, dy, dy / 2});
+                assert(value(pattern) == was);
+            }
+        const double stood = value(pattern);
+        drift(100, 224, {-10, -26, -45}); // 20 pixels past the drift: two more
+        assert(value(pattern) == stood + 3);
+        drift(20, 200, {10, 26, 45});
+        assert(value(pattern) == stood);
         // Repeat at half size, including the column boundaries and last preset.
         screen->on_close(plug);
         screen->on_open(plug, 390, 142);

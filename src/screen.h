@@ -23,6 +23,7 @@ struct Screen
     static constexpr int previous = 484, sound = 532, next = 732;
     int page = 0, preset = 0, drag = -1, prevX = -1, prevY = -1;
     float dragValue = 0;
+    bool pulled = false; // a drag of a stepped dial has left the reach of a tap
     bool list = false, help = false;
     bool modified = false;
     XY xy;
