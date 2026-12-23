@@ -211,7 +211,7 @@ def touch_wave(root, f):
 
 
 def generate(root, f):
-    f.write('namespace riptide::art {\n')
+    f.write('namespace mist::art {\n')
     for name, file, size in [('pool','pool.png',(780,190)), ('title','mist.png',(176,62)),
                              ('drop','gel.png',(78,78)), ('arrow','gel.png',(44,44)),
                              ('pearl','gel.png',(19,19))]:

@@ -5,7 +5,7 @@ import panel
 root=Path(__file__).resolve().parents[1]
 (root/'build').mkdir(exist_ok=True)
 with (root/'build/type.h').open('w') as f:
- print('#pragma once\n#include <cstdint>\nnamespace riptide::type {',file=f)
+ print('#pragma once\n#include <cstdint>\nnamespace mist::type {',file=f)
  print('struct Glyph {int start,width;};',file=f)
  data=bytearray()
  for name,size in [('font',s) for s in (12,14,16,18,21,24)] + [('body',s) for s in (16,18,21)]:

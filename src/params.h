@@ -10,7 +10,7 @@
 #include <cstring>
 #include <strings.h>
 
-namespace riptide
+namespace mist
 {
 inline constexpr const char* keyChoices[] = {"C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
 inline constexpr const char* keyMinorChoices[] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"};
@@ -310,4 +310,4 @@ inline Id control(int page, int slot, int selectedBank)
     }
     return Id(pages[page].first + slot);
 }
-} // namespace riptide
+} // namespace mist

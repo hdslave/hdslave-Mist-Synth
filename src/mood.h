@@ -1,7 +1,7 @@
 // Included by voicings.h after the edition's ChordNotes and progression lookup.
 #pragma once
 
-namespace riptide
+namespace mist
 {
 inline ChordNotes performanceChord (int progression, int voicing, int key, int slot, int mood, int shift)
 {
@@ -29,4 +29,4 @@ inline void moodRootText (const MoodPad& pad, int shift, char* out, size_t size)
     std::snprintf (out, size, "%s%s%s", moodPitchName (pad.root, shift), *pad.slashBass ? "/" : "",
                    moodPitchName (pad.slashBass, shift));
 }
-} // namespace riptide
+} // namespace mist

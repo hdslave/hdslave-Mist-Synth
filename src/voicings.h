@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace riptide
+namespace mist
 {
 namespace table
 {
@@ -54,6 +54,6 @@ inline void padChords (int progression, int voicing, int key, VoicingSet& out)
 {
     for (int s = 0; s < padSlots; ++s) out.slot[s] = padChord (progression, voicing, key, s);
 }
-} // namespace riptide
+} // namespace mist
 
 #include "mood.h"

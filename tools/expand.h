@@ -1,6 +1,6 @@
 #pragma once
 #include "voicings.h"
-namespace riptide
+namespace mist
 {
 // Keep every chord tone. Add octave doublings in the holes between the hands,
 // then extend the top. Avoid seconds against the original voicing where possible.
@@ -47,4 +47,4 @@ inline void expand(ChordNotes& c)
         for (int j = i; j > 0 && c.note[j] < c.note[j - 1]; --j)
             std::swap(c.note[j], c.note[j - 1]);
 }
-} // namespace riptide
+} // namespace mist

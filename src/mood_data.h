@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-namespace riptide
+namespace mist
 {
 inline constexpr const char* moodNames[] = {
     "Off",
@@ -362,4 +362,4 @@ inline constexpr MoodPad moodPads[moodCount][16] = {
         { "C", "7b13", "Bb", 46, 4, { 10, 14, 18 } },
     },
 };
-} // namespace riptide
+} // namespace mist

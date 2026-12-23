@@ -99,25 +99,25 @@ int main()
                 state.value().size(), peak);
     // Apply edits through the actual DriftOS queue, then keep the screen
     // open through changes of tempo, filter tracking and room size.
-    assert(i.setValue(riptide::arp, 7));
-    assert(i.setValue(riptide::arpDiv, 0));
-    assert(i.setValue(riptide::depth, 92));
-    assert(i.setValue(riptide::target, 2));
-    assert(i.setValue(riptide::phaseMix, 34));
-    assert(i.setValue(riptide::chorus, 41));
-    assert(i.setValue(riptide::echo, 38));
-    assert(i.setValue(riptide::reverb, 34));
-    assert(i.setValue(riptide::shimmer, 40));
-    assert(i.setValue(riptide::release, 640));
-    assert(i.setValue(riptide::filter, 1));
+    assert(i.setValue(mist::arp, 7));
+    assert(i.setValue(mist::arpDiv, 0));
+    assert(i.setValue(mist::depth, 92));
+    assert(i.setValue(mist::target, 2));
+    assert(i.setValue(mist::phaseMix, 34));
+    assert(i.setValue(mist::chorus, 41));
+    assert(i.setValue(mist::echo, 38));
+    assert(i.setValue(mist::reverb, 34));
+    assert(i.setValue(mist::shimmer, 40));
+    assert(i.setValue(mist::release, 640));
+    assert(i.setValue(mist::filter, 1));
     peak = 0;
     for (int b = 0; b < 8400; ++b)
     {
         if (b % 417 == 0)
         {
             ctx.bpm = 120 + b % 47;
-            assert(i.setValue(riptide::size, 45 + b % 46));
-            assert(i.setValue(riptide::tracking, b % 50));
+            assert(i.setValue(mist::size, 45 + b % 46));
+            assert(i.setValue(mist::tracking, b % 50));
         }
         block(b % 131 == 0);
         if (b % 23 == 0)
@@ -135,7 +135,7 @@ int main()
         }
     }
     screen.releaseTouch();
-    assert(peak > .05f && i.value(riptide::arp) == 7 && i.hostThreadViolations() == 0);
+    assert(peak > .05f && i.value(mist::arp) == 7 && i.hostThreadViolations() == 0);
     // A held XY point is performance input. Check all three modes in
     // DriftOS while notes and the full effects stack continue.
     assert(screen.touch(0, 396, 34));

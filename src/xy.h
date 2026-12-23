@@ -1,7 +1,7 @@
 #pragma once
 #include "params.h"
 
-namespace riptide
+namespace mist
 {
 // A performance overlay, separate from the stored sound. Publish both
 // axes together so the audio thread cannot observe a half-updated gesture.
@@ -62,4 +62,4 @@ struct XY
         return base;
     }
 };
-} // namespace riptide
+} // namespace mist

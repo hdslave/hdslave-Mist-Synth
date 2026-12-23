@@ -1,7 +1,7 @@
 #pragma once
 #include "params.h"
 
-namespace riptide
+namespace mist
 {
 struct Edit
 {
@@ -211,4 +211,4 @@ inline void presetValuesOf(const Preset& s, float* p)
         if (e.id >= pattern)
             p[e.id] = e.value;
 }
-} // namespace riptide
+} // namespace mist

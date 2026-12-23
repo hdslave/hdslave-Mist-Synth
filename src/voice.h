@@ -4,7 +4,7 @@
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
-namespace riptide
+namespace mist
 {
 // Measured relative offsets and detune breakpoints from Szabo (2010), tables 1-2.
 // Accumulators wrap modulo 2^32. The eighth lane runs one octave below the centre.
@@ -459,4 +459,4 @@ struct Voice
         filterState = state;
     }
 };
-} // namespace riptide
+} // namespace mist

@@ -4,7 +4,7 @@ Mist is an eight-voice Super Saw synth for DriftOS on the SP-16. Play sixteen ch
 
 ![Mist showing Blue Hour and the sixteen steps of the Rush trance gate](docs/gate.png)
 
-Version **0.6.6** keeps the original Riptide plug-in ID `com.hdslave.riptide` and saved project format. Mist can sit alongside Reverie.
+Version **0.6.6** keeps the plug-in ID `com.hdslave.riptide` and the saved project format of its first release. Mist can sit alongside Reverie.
 
 ## First play
 

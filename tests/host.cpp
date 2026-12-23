@@ -11,7 +11,7 @@
 #include <dlfcn.h>
 #include <string>
 
-using namespace riptide;
+using namespace mist;
 extern "C" __attribute__((noinline)) void startCount()
 {
     asm volatile("nop" ::: "memory");

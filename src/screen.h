@@ -2,7 +2,7 @@
 #include "presets.h"
 #include "xy.h"
 #include <sixteen/screen.h>
-namespace riptide
+namespace mist
 {
 struct Screen
 {
@@ -73,4 +73,4 @@ struct Screen
     int lastView = -2, lastPreset = -1, lastTempo = -1, lastLamps = -1, lastStep = -1, lastCursor = -1;
     uint32_t lastPads = 0;
 };
-} // namespace riptide
+} // namespace mist

@@ -8,7 +8,7 @@
 
 int main()
 {
-    using namespace riptide;
+    using namespace mist;
     std::printf ("// Made by tools/voicings.cpp from src/chords.h when Reverie is built (do not edit): for each progression,\n"
                  "// voicing and key, the sixteen pads' chords, eight bytes each: the note count (bit 7: the first is the\n"
                  "// bass), then the notes, ascending.\n");

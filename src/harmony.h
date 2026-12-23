@@ -1,7 +1,7 @@
 #pragma once
 #include "voicings.h"
 
-namespace riptide
+namespace mist
 {
 inline int progression(const float* p)
 {
@@ -52,4 +52,4 @@ inline void padName(const float* p, int i, char* text, size_t n)
         chordText(parsedProgressions()[index].chords[i % 8], int(p[key]), progressionMinor(index), text, n);
     }
 }
-} // namespace riptide
+} // namespace mist

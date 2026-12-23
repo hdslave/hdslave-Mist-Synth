@@ -17,7 +17,7 @@ for clap in "$@"; do
             *) tool=count; layouts=short ;;
         esac
         for layout in $layouts; do
-            pad=riptide
+            pad=padding
             if [ "$layout" = long ]; then pad=$(printf '%02048d' 1); fi
             # Keep the caller's environment size from shifting the guest stack.
             env -i PATH=/usr/bin:/bin qemu-arm -0 "$pad" -cpu cortex-a9 -L /opt/sp16/sysroot -plugin "./build/$tool.so,begin=$start,end=$end" build/unit build/measure.clap bench "$scene" >build/measure.log 2>&1 || { cat build/measure.log; exit 1; }

@@ -7,7 +7,7 @@
 // slash (Cmaj9/G). The tests parse every one.
 #pragma once
 
-namespace riptide
+namespace mist
 {
 struct ProgressionText
 {
@@ -79,4 +79,4 @@ struct ProgressionNames
 };
 inline constexpr ProgressionNames progressionNameList {};
 inline const char* const* const progressionNames = progressionNameList.list;
-} // namespace riptide
+} // namespace mist

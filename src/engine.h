@@ -2,7 +2,7 @@
 #include "harmony.h"
 #include "voice.h"
 
-namespace riptide
+namespace mist
 {
 struct Grid
 {
@@ -703,4 +703,4 @@ struct Engine
         }
     }
 };
-} // namespace riptide
+} // namespace mist

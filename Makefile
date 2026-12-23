@@ -1,7 +1,7 @@
 OUT := build
 CXX ?= g++
 ARM ?= arm-linux-gnueabi-g++
-BASE := -std=c++17 -Wall -Wextra -Werror -DRIPTIDE_SP16 -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc -Ibuild
+BASE := -std=c++17 -Wall -Wextra -Werror -DMIST_SP16 -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc -Ibuild
 COMMON := -O3 -ffp-contract=fast -fno-math-errno -fno-trapping-math
 NATIVE := $(COMMON) -mcpu=cortex-a55
 UNIT := $(COMMON) -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp
@@ -9,7 +9,7 @@ PLUGIN := -fno-exceptions -fno-rtti -fvisibility=hidden -fPIC -ffunction-section
 LINK := -shared -s -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,-z,now -Wl,-O1 -Wl,--version-script=src/exports.map
 CHORDS := $(wildcard mac-clap/src/* src/*chord*.h src/params.h src/progressions.h src/mood*.h)
 HEADERS := $(wildcard src/*.h) $(CHORDS) build/voicings.inc build/trance.inc
-SOURCES := src/riptide.cpp src/screen.cpp
+SOURCES := src/mist.cpp src/screen.cpp
 DEPS := $(HEADERS) $(SOURCES) build/type.h src/exports.map Makefile
 QEMU := qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot
 .PHONY: all sp16 preview test check sanitize

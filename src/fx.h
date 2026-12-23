@@ -16,19 +16,19 @@
 #include <cstring>
 #include <memory>
 #include <vector>
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
 
 // The scalar loops the SP-16 leaves for its vector paths stay out of line there, which keeps the audio thread's code
 // small. Elsewhere they are part of their callers, as before.
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
-#define RIPTIDE_RARE_PATH __attribute__((noinline))
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#define MIST_RARE_PATH __attribute__((noinline))
 #else
-#define RIPTIDE_RARE_PATH __attribute__((always_inline))
+#define MIST_RARE_PATH __attribute__((always_inline))
 #endif
 
-namespace riptide
+namespace mist
 {
 constexpr int tickSize = 16;
 
@@ -37,7 +37,7 @@ namespace fast
 // Wrapped phases are small and nonnegative; keep libm's result outside that range, including signed zero.
 inline float floorPhase (float x)
 {
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
     if (x > 0.0f && x < 0x1p31f) return (float) (int32_t) x;
 #endif
     return std::floor (x);
@@ -46,7 +46,7 @@ inline float floorPhase (float x)
 // The clocks' phases too: positive, far below 2^31, so the conversion's truncation is the floor exactly.
 inline double floorPhase (double x)
 {
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
     if (x > 0.0 && x < 0x1p31) return (double) (int32_t) x;
 #endif
     return std::floor (x);
@@ -58,7 +58,7 @@ template <bool unitPhase = false>
 inline float sin (float x)
 {
     constexpr float invTwoPi = 0.15915494f, twoPi = 6.2831853f, pi = 3.14159265f;
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
     const float turns = x * invTwoPi + 0.5f;
     // With a wrapped LFO or nonnegative phase, truncation gives the floor.
     if constexpr (unitPhase) x -= twoPi * (float) (int32_t) turns;
@@ -71,12 +71,12 @@ inline float sin (float x)
     const float x2 = x * x;
     return x * (sineCoefficients[0] + x2 * (sineCoefficients[1] + x2 * sineCoefficients[2]));
 }
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
 inline float sinOfUnitPhase (float phase) { return sin<true> (6.2831853f * phase); }
 #endif
 template <bool unitPhase = false>
 inline float cos (float x) { return sin<unitPhase> (x + 1.5707963f); }
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
 // The SP-16 toolchain's arm_neon.h writes the float comparisons and negation with C operators, and the compiler
 // turns those into one scalar operation a lane. These are the single NEON instructions, with the same results
 // wherever the scalar unit flushes subnormals as NEON does (and for values that are never subnormal anywhere).
@@ -128,7 +128,7 @@ __attribute__((noinline, unused)) static void sinesOfPhases (float* phases, int 
     } while (--vectors > 0);
 }
 #endif
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
 inline uint32_t armScalarFpMode()
 {
     uint32_t fpscr;
@@ -150,7 +150,7 @@ constexpr float exp2Coefficients[] = { 0.69314720f, 0.24022652f, 0.05550411f, 0.
 inline float exp2 (float x)
 {
     x = std::clamp (x, -126.0f, 126.0f);
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
     // The bounded exponent fits in an integer. Correct truncation toward zero to floor.
     const int32_t truncated = (int32_t) x;
     const int32_t i = truncated - (x < (float) truncated);
@@ -167,7 +167,7 @@ inline float exp2 (float x)
     std::memcpy (&out, &bits, 4);
     return out;
 }
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
 // Same polynomial and exponent construction for the two oscillator pitches.
 inline float32x2_t exp2 (float32x2_t x)
 {
@@ -187,7 +187,7 @@ inline float32x2_t exp2 (float32x2_t x)
     return vreinterpret_f32_u32 (vadd_u32 (vreinterpret_u32_f32 (p), exponent));
 }
 #endif
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
 // Zeroes a short scratch buffer in line. A libc call costs more than these few stores.
 inline void clear (float* samples, int count)
 {
@@ -205,7 +205,7 @@ inline float exp2Small (float x)
     return 1.0f + x * (c[0] + x * (c[1] + x * (c[2] + x * c[3])));
 }
 
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
 inline float32x4_t exp2Small (float32x4_t x)
 {
     const auto& c = exp2SmallCoefficients;
@@ -244,7 +244,7 @@ struct DelayLine
 {
     std::vector<float> buffer;
     uint32_t mask = 0, at = 0, fill = 0;
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
     uint32_t origin = 0;
 #else
     static constexpr uint32_t origin = 0;
@@ -254,13 +254,13 @@ struct DelayLine
     {
         size_t n = 16;
         while (n < minimum) n <<= 1;
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
         // Consecutive power-of-two rings advance together. Two extra cache
         // lines spread the writes over more L1 sets without moving any tap.
         padding = std::max<size_t> (padding, 16);
 #endif
         buffer.assign (n + padding, 0.0f);
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
         // Align the first sample and keep a spare sample for the chorus wrap.
         constexpr uintptr_t lineMask = 31u;
         constexpr size_t alignmentSlack = lineMask / sizeof (float);
@@ -391,7 +391,7 @@ public:
     void process (float* left, float* right, int n)
     {
         if (! active) return;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         if (fast::neonMatchesScalar())
         {
             // Each allpass depends on the previous one. Pair left and right
@@ -470,7 +470,7 @@ private:
 };
 
 // --- Ensemble ---------------------------------------------------------------------------------------------------
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
 // Each tap's place on the slow LFO, as Ensemble::controlTaps() forms it (taps 0..2 left, 3..5 right). One cache line.
 constexpr float ensembleTapThird = 2.0943951f, ensembleTapSixth = 1.0471976f;
 alignas (32) constexpr float ensembleTapPhases[8] = {
@@ -487,7 +487,7 @@ public:
         rate = sampleRate;
         clean = false;
         reset();
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         // One slot past each ring mirrors its first sample for runWetPaired().
         for (auto& d : line) d.allocate ((size_t) (0.04f * rate) + 4, 1);
 #else
@@ -520,7 +520,7 @@ public:
         if (slow > 6.2831853f) slow -= 6.2831853f;
         if (fastPhase > 6.2831853f) fastPhase -= 6.2831853f;
         const float base = 0.0075f * rate, swing = (0.0006f + 0.0032f * depth) * rate, quick = 0.00018f * rate * (0.3f + depth);
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         if (primed && slow >= 0.0f && fastPhase >= 0.0f && fast::neonMatchesScalar())
         {
             // The six taps' two sines each, as controlTaps() forms them: the slow LFO of taps 0..3, the slow then the
@@ -550,7 +550,7 @@ public:
         primed = true;
     }
 
-    RIPTIDE_RARE_PATH void controlTaps (float base, float swing, float quick)
+    MIST_RARE_PATH void controlTaps (float base, float swing, float quick)
     {
         for (int s = 0; s < 2; ++s)
             for (int v = 0; v < 3; ++v)
@@ -596,7 +596,7 @@ private:
                 for (int v = 0; v < 6; ++v) now[v] += step[v];
             }
         }
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         else if (fast::neonMatchesScalar())
         {
             runWetPaired (l, r, n);
@@ -611,7 +611,7 @@ private:
         line[0].at = line[1].at = at & mask;
     }
 
-    RIPTIDE_RARE_PATH void runWet (float* l, float* r, int n)
+    MIST_RARE_PATH void runWet (float* l, float* r, int n)
     {
         float* const left = line[0].data();
         float* const right = line[1].data();
@@ -639,7 +639,7 @@ private:
         line[0].at = line[1].at = at & mask;
     }
 
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
     // The wet loop with one channel a lane: tap v of each side together, each with the scalar loop's operations in
     // its order. A tap loads its two neighbouring samples at once; the slot past the ring holds a copy of the
     // ring's first sample for the pair that spans the wrap.
@@ -731,7 +731,7 @@ public:
         if (clean) return;
         line[0].clear(), line[1].clear();
         filled = false;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         beforeFirstEcho = true;
 #endif
         lp[0] = lp[1] = hp[0] = hp[1] = 0.0f;
@@ -755,7 +755,7 @@ public:
     void process (float* l, float* r, int n)
     {
         clean = false;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         if (beforeFirstEcho)
         {
             if (wet > 0.0f && step == 0.0f && line[0].at + (uint32_t) n <= (uint32_t) time + 1u
@@ -782,7 +782,7 @@ public:
     }
 
 private:
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
     // Before the first tap reaches a written frame the feedback filters are
     // silent. Keep the right history logically empty until real repeats arrive.
     void writeFirstPass (float* l, float* r, int n)
@@ -860,7 +860,7 @@ private:
     float time = 0.0f, step = 0.0f, wet = 0.0f, fb = 0.0f, lowCoef = 0.0f, highCoef = 0.0f;
     float lp[2] {}, hp[2] {};
     bool primed = false, clean = false, filled = true;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
     bool beforeFirstEcho = true;
 #endif
 };
@@ -882,7 +882,7 @@ public:
     void prepare (float sampleRate)
     {
         rate = sampleRate;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         diffuserGain = 0.62f;
 #endif
         clean = false;
@@ -890,14 +890,14 @@ public:
         const float scale = rate / 48000.0f;
         // Keep at least one line of alignment slack for the feedback taps.
         // DelayLine can reserve more space for synchronized block writes.
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
         constexpr size_t feedbackPadding = 32 / sizeof (float);
 #else
         constexpr size_t feedbackPadding = 0;
 #endif
         for (int i = 0; i < lines; ++i)
             fdn[i].allocate ((size_t) (baseLength[i] * maxSize * scale) + 64, feedbackPadding);
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         for (int j = 0; j < lines; ++j)
         {
             feedbackAddresses[j] = reinterpret_cast<uintptr_t> (fdn[j].data());
@@ -978,7 +978,7 @@ public:
         predelay = std::clamp (predelayMs * 0.001f * rate, 0.0f, 0.25f * rate);
         if (dampHz != lastDamp) dampCoef = onePoleCoef (std::min (dampHz, 0.45f * rate), rate), lastDamp = dampHz;
         bool lengths = false;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         // With Size at rest no length moves: the eight lines' modulation then runs four lanes at a time, each lane
         // with the loop's operations in its order.
         if (primed && size == settledSize && fast::neonMatchesScalar())
@@ -1014,7 +1014,7 @@ public:
 
     // The lines' lengths and modulation, one at a time: while Size glides, on the first tick, and wherever the
     // vector path does not run. True when a length moved.
-    RIPTIDE_RARE_PATH bool controlLines (float size, float s, float scale, float tickSeconds)
+    MIST_RARE_PATH bool controlLines (float size, float s, float scale, float tickSeconds)
     {
         bool lengths = false;
         for (int i = 0; i < lines; ++i)
@@ -1039,7 +1039,7 @@ public:
     }
 
     // The lines' feedback gains for a decay time, after a length or Decay moved.
-    RIPTIDE_RARE_PATH void controlGains (float decay)
+    MIST_RARE_PATH void controlGains (float decay)
     {
         lastDecay = decay;
         float sumG = 0.0f;
@@ -1074,7 +1074,7 @@ private:
         for (auto& d : pre)
             if (predelay >= 1.0f)
             {
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
                 d.at = writePosition & d.mask;
 #endif
                 d.silenceStaleFixed ((uint32_t) predelay, 1u, (uint32_t) n);
@@ -1092,7 +1092,7 @@ private:
         }
         for (int j = 0; j < lines; ++j)
         {
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
             fdn[j].at = writePosition & fdn[j].mask;
 #endif
             fdn[j].silenceStaleMoving (mod[j], modStep[j], 0u, (uint32_t) n);
@@ -1126,7 +1126,7 @@ private:
                 for (int i = 0; i < lines; ++i) mod[i] += modStep[i];
             return;
         }
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         if (fast::neonMatchesScalar())
             return runWet<true> (l, r, n);
 #endif
@@ -1163,7 +1163,7 @@ private:
         }
     }
 
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
     // ARMv7 has no gather instruction. Load the four taps directly into
     // their NEON lanes without first spilling the tap values to scratch.
     static float32x4_t readFeedback (uint32x4_t addresses)
@@ -1200,7 +1200,7 @@ private:
     void runWetSpan (float* l, float* r, int n)
     {
         uint32_t at = writePosition;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         const auto feedbackLine = [this] (int j) { return reinterpret_cast<float*> (feedbackAddresses[j]); };
         const uint32_t* lineMask = feedbackMasks;
 #else
@@ -1219,7 +1219,7 @@ private:
         const bool tapPre = predelay >= 1.0f;
         const uint32_t preOffset = (uint32_t) predelay;
         const float preFraction = predelay - (float) preOffset;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
         float32x4_t m0 {}, m1 {};
         float m[lines];
         if constexpr (vectorFeedback)
@@ -1262,7 +1262,7 @@ private:
             }
             float y[lines];
             float outL, outR;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
             float32x4_t y0 {}, y1 {};
             if constexpr (vectorFeedback)
             {
@@ -1305,7 +1305,7 @@ private:
                 outL = (y[0] - y[1] + y[2] - y[3] + y[4] - y[5] + y[6] - y[7]) * 0.5f;
                 outR = (y[0] + y[1] - y[2] - y[3] + y[4] + y[5] - y[6] - y[7]) * 0.5f;
             }
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
             if constexpr (vectorFeedback)
             {
                 float32x4_t z[2];
@@ -1373,7 +1373,7 @@ private:
             r[i] = r[i] * dryGain + outR * wetGain;
         }
         writePosition = at;
-#if defined(RIPTIDE_SP16) && defined(__arm__)
+#if defined(MIST_SP16) && defined(__arm__)
 #if defined(__ARM_NEON)
         if constexpr (vectorFeedback)
         {
@@ -1395,7 +1395,7 @@ private:
     static constexpr auto& modHz = reverbLines.modHz;
     static constexpr float diffMs[2][diffusers] = { { 4.77f, 3.59f, 12.73f }, { 4.31f, 3.11f, 11.23f } };
     float rate = 48000.0f;
-#if defined(RIPTIDE_SP16) && defined(__arm__) && defined(__ARM_NEON)
+#if defined(MIST_SP16) && defined(__arm__) && defined(__ARM_NEON)
     // The diffusers' coefficient, set in prepare(). It fills padding ahead of the aligned tap table, on a
     // line the reverb reads anyway; as a literal in the code it shared a cache set with the wavetables.
     float diffuserGain;
@@ -1426,4 +1426,4 @@ private:
     float settledSize = -1.0f; // the Size at which controlLines() last found every length on its target
     bool primed = false, clean = false, filled = true, shiftFilled = true;
 };
-} // namespace riptide
+} // namespace mist

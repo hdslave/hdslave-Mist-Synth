@@ -5,7 +5,7 @@
 #include <cmath>
 #include <type_traits>
 
-namespace riptide
+namespace mist
 {
 namespace
 {
@@ -1162,4 +1162,4 @@ uint32_t Screen::present(const sixteen_screen_surface_t& s, bool force, sixteen_
     }
     return n;
 }
-} // namespace riptide
+} // namespace mist

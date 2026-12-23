@@ -3,7 +3,7 @@
 
 int main()
 {
-    using namespace riptide;
+    using namespace mist;
     std::puts("inline constexpr unsigned char pitches[] = {");
     auto write = [](ChordNotes c)
     {

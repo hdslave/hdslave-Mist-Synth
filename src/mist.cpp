@@ -5,7 +5,7 @@
 #include <sixteen/transpose.h>
 #include <new>
 
-namespace riptide
+namespace mist
 {
 namespace
 {
@@ -674,7 +674,7 @@ struct FlushDenormals
         asm volatile("msr fpcr, %0" ::"r"(saved | (1ull << 24)));
     }
     ~FlushDenormals() { asm volatile("msr fpcr, %0" ::"r"(saved)); }
-#elif defined(__arm__) && defined(RIPTIDE_SP16)
+#elif defined(__arm__) && defined(MIST_SP16)
     uint32_t saved;
     FlushDenormals()
     {
@@ -1211,7 +1211,7 @@ const void* entryFactory(const char* id)
     return nullptr;
 }
 } // namespace
-} // namespace riptide
+} // namespace mist
 
-extern "C" CLAP_EXPORT const clap_plugin_entry clap_entry{CLAP_VERSION, riptide::entryInit, riptide::entryDeinit,
-                                                          riptide::entryFactory};
+extern "C" CLAP_EXPORT const clap_plugin_entry clap_entry{CLAP_VERSION, mist::entryInit, mist::entryDeinit,
+                                                          mist::entryFactory};

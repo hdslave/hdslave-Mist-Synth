@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 kit=${1:?Pass the path to sp16plugins}
-version=$(awk -F'"' '/^const clap_plugin_descriptor descriptor/ {d = 1} d && /^    "[0-9.]+",$/ {print $2; exit}' src/riptide.cpp)
+version=$(awk -F'"' '/^const clap_plugin_descriptor descriptor/ {d = 1} d && /^    "[0-9.]+",$/ {print $2; exit}' src/mist.cpp)
 test -n "$version"
 grep -Fq "Version **$version**" README.md
 # Keep stale guide files and other local outputs out of the ZIP.

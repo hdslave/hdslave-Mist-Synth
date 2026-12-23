@@ -14,7 +14,7 @@
 // The original MPC bank and the desktop edition share the same released symbols and order.
 #include "../mac-clap/src/progressions.h"
 
-namespace riptide::factoryBank
+namespace mist::factoryBank
 {
 inline constexpr ProgressionText progressionTable[] = {
     // --- made by tools/make_progressions.py: do not edit by hand ---
@@ -246,9 +246,9 @@ struct ProgressionNames
 };
 inline constexpr ProgressionNames progressionNameList {};
 inline const char* const* const progressionNames = progressionNameList.list;
-} // namespace riptide::factoryBank
+} // namespace mist::factoryBank
 
-namespace riptide
+namespace mist
 {
 constexpr int allProgressionCount = factoryBank::progressionCount + progressionCount;
 static_assert (factoryBank::progressionCount == 208 && progressionCount == 46, "Released Prog ranges");
@@ -258,4 +258,4 @@ inline const ProgressionText& progressionAt (int index)
     return index < factoryBank::progressionCount ? factoryBank::progressionTable[index]
                                                 : progressionTable[index - factoryBank::progressionCount];
 }
-} // namespace riptide
+} // namespace mist
