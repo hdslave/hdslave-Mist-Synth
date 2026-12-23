@@ -1,16 +1,47 @@
 #!/bin/sh
+# Run after the unit build, with the path to sp16plugins as the argument.
 set -eu
 cd "$(dirname "$0")/.."
 kit=${1:?Pass the path to sp16plugins}
+version=$(awk -F'"' '/^const clap_plugin_descriptor descriptor/ {d = 1} d && /^    "[0-9.]+",$/ {print $2; exit}' src/riptide.cpp)
+test -n "$version"
+grep -Fq "Version **$version**" README.md
 # Keep stale guide files and other local outputs out of the ZIP.
 stage=$(mktemp -d build/mist-package.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/guide/licenses" "$stage/guide/docs"
-# Reuse the installed filename so upgrades do not leave a second CLAP with the same ID.
-cp build/Mist-sp16.clap "$stage/Riptide.clap"
-cp README.md LICENSE.txt "$stage/guide/"
+cp build/Mist-sp16.clap "$stage/Mist.clap"
+# The guide is the README without its sections for developers. A renamed heading stops the build here.
+awk '
+    BEGIN {
+        n = split("First play|The original Super Saw|Playing the panel|Voicings|Design and sources", names, "|")
+        for (i = 1; i <= n; ++i) want[names[i]] = 1
+        keep = 1
+    }
+    /^## / { title = substr($0, 4); keep = title in want; if (keep) delete want[title] }
+    keep
+    END { for (title in want) { print "README.md has no section: " title > "/dev/stderr"; bad = 1 } exit bad }
+' README.md > "$stage/guide/README.md"
+cat > "$stage/guide/INSTALL.txt" <<END
+hdslave Mist $version for SP-16
+
+Extract the ZIP at the root of the USB stick. The instrument goes in
+Plugins/Mist.clap. The guide, pictures and licenses go in
+PluginDocs/hdslave Mist-docs/.
+
+Mist.clap replaces Plugins/Riptide.clap, the file name of version 0.6.5
+and earlier. Delete Riptide.clap if it is still on the stick. Projects
+and presets are not affected.
+
+In DriftOS, choose hdslave Mist on a PLUGIN track. See README.md for the
+touch controls and the encoder pages.
+END
+cp LICENSE.txt "$stage/guide/"
 cp docs/gate.png docs/xy.png "$stage/guide/docs/"
-cp licenses/*.txt "$stage/guide/licenses/"
+# Nothing in this build comes from the Melodee screen header.
+for licence in licenses/*.txt; do
+    test "$licence" = licenses/MIT-melodee-screen.txt || cp "$licence" "$stage/guide/licenses/"
+done
 cp third_party/clap/LICENSE "$stage/guide/licenses/MIT-CLAP.txt"
-sh "$kit/template/package.sh" --name "hdslave Mist" "$stage/Riptide.clap" \
-  "$stage/guide" build/Mist-0.6.5-SP16.zip
+sh "$kit/template/package.sh" --name "hdslave Mist" "$stage/Mist.clap" \
+  "$stage/guide" "build/Mist-$version-SP-16.zip"

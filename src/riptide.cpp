@@ -19,7 +19,7 @@ const clap_plugin_descriptor descriptor{
     "",
     "",
     "",
-    "0.6.5",
+    "0.6.6",
     "Eight-voice trance synthesizer with chord pads, step gate, arpeggiator and stereo saw stacks",
     features};
 // A sound can change oscillator or filter settings abruptly while the old
@@ -567,7 +567,7 @@ bool presetFromLocation(const clap_plugin* plugin, uint32_t kind, const char*, c
 }
 const clap_plugin_preset_load presetExtension{presetFromLocation};
 
-// Ports: one stereo out (Melodee plays a mono port on the left only), one note input (CLAP notes or MIDI).
+// Ports: one stereo out (some hosts play a mono port on the left only), one note input (CLAP notes or MIDI).
 uint32_t audioCount(const clap_plugin*, bool input)
 {
     return input ? 0 : 1;

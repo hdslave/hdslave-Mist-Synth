@@ -4,17 +4,21 @@ Mist is an eight-voice Super Saw synth for DriftOS on the SP-16. Play sixteen ch
 
 ![Mist showing Blue Hour and the sixteen steps of the Rush trance gate](docs/gate.png)
 
-Version **0.6.5** keeps the original Riptide plug-in ID `com.hdslave.riptide`, installation path and saved project format. Mist can sit alongside Reverie.
+Version **0.6.6** keeps the original Riptide plug-in ID `com.hdslave.riptide` and saved project format. Mist can sit alongside Reverie.
 
 ## First play
 
-Extract the ZIP at the root of the DriftOS USB volume. The instrument goes in `Plugins/Riptide.clap` and its guide goes in `PluginDocs`. Keep that filename for upgrades so an older installation gets replaced in place. Choose **hdslave Mist** on a PLUGIN track. The synth opens on **Blue Hour**. Set the project to 138 BPM and play **01 → 02 → 04 → 03** in the Dawn set, one bar per pad. Try **Ion Trail** for the same chord changes as a plucked arpeggio. **White Caps** plays the chord in triplet stabs.
+Extract the ZIP at the root of the DriftOS USB volume. The instrument goes in `Plugins/Mist.clap` and its guide goes in `PluginDocs`.
+
+Up to version 0.6.5 the file was called `Plugins/Riptide.clap`. Delete that file if it is still on the stick. Projects and presets find Mist by its plug-in ID and are not affected.
+
+Choose **hdslave Mist** on a PLUGIN track. The synth opens on **Blue Hour**. Set the project to 138 BPM and play **01 → 02 → 04 → 03** in the Dawn set, one bar per pad. Try **Ion Trail** for the same chord changes as a plucked arpeggio. **White Caps** plays the chord in triplet stabs.
 
 Turn the selector or tap an arrow to change sounds. Push it or tap the sound name for all twelve. Switching sounds ends the current notes and keeps the chord and playing settings. An asterisk marks an edited sound. Save the project to keep edits, including a custom gate.
 
 ## The original Super Saw
 
-Version 0.6.5 keeps the original 0.1.0 sound restored in 0.4.0. Hold a Dawn pad on Blue Hour. The centre saw stays in tune while six saws at slightly different pitches beat against it. Detune sets their spacing. Mix sets the balance between those saws and the centre. Stereo controls how far the two groups spread. The octave sub starts at its own phase. The sharp ramp edges bring back the original upper harmonics and high-note aliasing.
+Version 0.6.6 keeps the original 0.1.0 sound restored in 0.4.0. Hold a Dawn pad on Blue Hour. The centre saw stays in tune while six saws at slightly different pitches beat against it. Detune sets their spacing. Mix sets the balance between those saws and the centre. Stereo controls how far the two groups spread. The octave sub starts at its own phase. The sharp ramp edges bring back the original upper harmonics and high-note aliasing.
 
 The pump returns to its original response on each quarter note. Arp accents and chord balance affect the filter as they did in 0.1.0. Reload **White Caps** from the sound list to recall its original settings. Existing projects keep their saved controls and play through the restored engine.
 
