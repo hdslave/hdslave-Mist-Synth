@@ -68,7 +68,11 @@ D means dotted and T means triplet. Gate and arp use the host's beat position wh
 
 ## Voicings
 
-The 46 Original and 208 Factory progressions have eight base chords and eight Lift pads. The 18 Mood sets have sixteen individual chords. Use the lower and upper rows of on-screen pads on either PADS or PLAY, or play chromatic notes 60–75 from DriftOS. Notes 36–51 also address the sixteen chords. The six existing progression voicings and Mood's Original option keep the stored pitches.
+The 46 Original and 208 Factory progressions have eight base chords and eight Lift pads. The 18 Mood sets have sixteen individual chords. Use the lower and upper rows of on-screen pads on either PADS or PLAY, or play chromatic notes 60–75 from DriftOS. Notes 36–51 also address the sixteen chords.
+
+TRANSPOSE on DriftOS's HOME page moves what the pads play. Pad 01 stays Dawn 01 and sounds the chosen number of semitones higher or lower, in Chords and in Keys. A new chord, note or arp step takes the value. A chord that already sounds keeps its pitch. This needs a DriftOS version with the `org.sixteen.transpose/1` extension. An earlier one moves the note number instead, which picks another chord.
+
+The six existing progression voicings and Mood's Original option keep the stored pitches.
 
 **Trance 8** starts with the Open voicing or the Mood set's stored notes. It preserves those pitches and the bass pitch class while filling the gaps with octave doubles. Dawn 01 gives A2, E3, A3, C4, E4, C5, A5 and E6. Every note gets its own seven-saw stack and optional sub. Eight voices are shared across the entire instrument, including releases. A full new chord takes over all eight. In arp mode the same notes form the pool for the pattern.
 
@@ -85,6 +89,8 @@ The Mac wrapper expects the Colima Docker context `colima`, the cached `sp16-too
 On Linux ARM64 with the same toolchain, run `python3 -B tools/type.py` with Pillow installed, then `make -j2 sp16 preview` and `make check test` in the project directory. The two test targets share capture paths, so run them sequentially. The optional instruction and cache benchmarks need the matching QEMU 7 plug-in header at `build/qemu-plugin.h`.
 
 Both target checks capture the twelve Blue Hour pages, their playing guides and the sound browser at 780 × 285. The tests compare playback redraws to fresh page renders, including gate movement, arp position and held pads. To build the local gallery after the unit check, run the unit fixture with the `demos` argument in the toolchain, then run `python3 tools/listen.py`. Open `build/Mist-listen.html` to explore the captures, tap or drag to try the ripples and play the twelve stereo takes offline. The preview uses the same wave data as the plug-in and respects reduced motion. The XY view previews gestures and mapped values. The browser sound bank plays recordings. Live modulation is in the plug-in.
+
+The transpose test checks chords, single keys, strums and arp steps at several values, on the voices and on the samples. At zero the audio references stay the same.
 
 The XY tests compare both audio channels after sweeps in each mode to independent parameter edits, including a change to the underlying cutoff before release. They check Hold, lane boundaries and temporary arp activation.
 

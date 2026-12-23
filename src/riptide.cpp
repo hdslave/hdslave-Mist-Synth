@@ -2,6 +2,7 @@
 #include "engine.h"
 #include "screen.h"
 #include <clap/clap.h>
+#include <sixteen/transpose.h>
 #include <new>
 
 namespace riptide
@@ -1069,10 +1070,19 @@ const sixteen_plugin_screen_t panelExtension{sizeof(sixteen_plugin_screen_t),
                                              touchScreen,
                                              selectorTurn,
                                              selectorPush};
+// A key picks a chord in Chords mode, so the host passes its track transpose here and leaves it out of the keys.
+void setTranspose(const clap_plugin* plugin, int32_t semitones)
+{
+    of(plugin).engine.trackTranspose = std::clamp<int32_t>(semitones, -127, 127);
+}
+const sixteen_plugin_transpose_t transposeExtension{sizeof(sixteen_plugin_transpose_t), SIXTEEN_TRANSPOSE_VERSION,
+                                                    setTranspose};
 const void* pluginExtension(const clap_plugin*, const char* id)
 {
     if (!std::strcmp(id, SIXTEEN_EXT_SCREEN))
         return &panelExtension;
+    if (!std::strcmp(id, SIXTEEN_EXT_TRANSPOSE))
+        return &transposeExtension;
     if (std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS) == 0 || std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS_COMPAT) == 0)
         return &remoteExtension;
     if (std::strcmp(id, CLAP_EXT_PARAMS) == 0)

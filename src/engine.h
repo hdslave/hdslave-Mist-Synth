@@ -70,6 +70,9 @@ struct Engine
     float rate = 44100, gate = 0, pan = 0, bend = 0, wheel = 0, amp = 1;
     double bpm = 138, beat = 0, beatStep = 0;
     uint32_t seq = 0, age = 0, seed = 31;
+    // The host's track transpose in semitones. Every voice takes it as it starts, so sounding notes and
+    // scheduled strums keep their pitch. reset() keeps it because loading a sound also resets the engine.
+    int trackTranspose = 0;
     Grid gateGrid{}, arpGrid{};
     int64_t lastArp = -1;
     uint32_t arpOwner = 0;
@@ -263,8 +266,8 @@ struct Engine
         }
         if (!best)
             best = voices;
-        best->start(std::clamp(h.notes[i] + transpose, 0.f, 127.f), h.levels[i] * gain, h.id, ++age, offset, slide,
-                    seed, handoff);
+        best->start(std::clamp(h.notes[i] + (transpose + trackTranspose), 0.f, 127.f), h.levels[i] * gain, h.id,
+                    ++age, offset, slide, seed, handoff);
         if (!offset && untilTick)
             best->control(smooth.data(), mod, rate, untilTick);
     }

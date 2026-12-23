@@ -6,6 +6,7 @@
 #include "wav.h"
 #include <clap/clap.h>
 #include <sixteen/screen.h>
+#include <sixteen/transpose.h>
 #include <cassert>
 #include <dlfcn.h>
 #include <string>
@@ -27,6 +28,7 @@ struct Host
     const clap_plugin_params* params;
     const clap_plugin_state* state;
     const sixteen_plugin_screen_t* screen;
+    const sixteen_plugin_transpose_t* transpose;
     const clap_plugin_preset_load* load;
     std::vector<clap_event_note> notes;
     clap_input_events in{};
@@ -52,6 +54,9 @@ struct Host
         plug = factory->create_plugin(factory, &host, "com.hdslave.riptide");
         assert(plug && plug->init(plug));
         screen = static_cast<const sixteen_plugin_screen_t*>(plug->get_extension(plug, SIXTEEN_EXT_SCREEN));
+        transpose = static_cast<const sixteen_plugin_transpose_t*>(plug->get_extension(plug, SIXTEEN_EXT_TRANSPOSE));
+        assert(transpose && transpose->struct_size == sizeof(*transpose));
+        assert(transpose->version == SIXTEEN_TRANSPOSE_VERSION && transpose->set_transpose);
         params = static_cast<const clap_plugin_params*>(plug->get_extension(plug, CLAP_EXT_PARAMS));
         load = static_cast<const clap_plugin_preset_load*>(plug->get_extension(plug, CLAP_EXT_PRESET_LOAD));
         state = static_cast<const clap_plugin_state*>(plug->get_extension(plug, CLAP_EXT_STATE));
@@ -423,6 +428,19 @@ struct Host
         event(CLAP_EVENT_NOTE_CHOKE, -1, -1);
         play(64);
         assert(l.back() == 0 && r.back() == 0);
+    }
+    std::vector<uint8_t> saved()
+    {
+        std::vector<uint8_t> bytes;
+        clap_ostream os{&bytes, [](const clap_ostream* o, const void* data, uint64_t size) -> int64_t
+                        {
+                            auto* p = static_cast<const uint8_t*>(data);
+                            auto& v = *static_cast<std::vector<uint8_t>*>(o->ctx);
+                            v.insert(v.end(), p, p + size);
+                            return size;
+                        }};
+        assert(state->save(plug, &os));
+        return bytes;
     }
     void roundTrip()
     {
@@ -1174,6 +1192,148 @@ static void xyTest(const char* path)
     touch.screen->on_close(touch.plug);
     puts("PASSED XY rate lanes, detune, cutoff, arp length, hysteresis, release, Hold and automation restore");
 }
+// Key 60 is chord 1 and key 61 chord 2. The host's track transpose has to move the chord itself, for every
+// voice that starts after the call and none that started before it.
+static void transposeTest(const char* path)
+{
+    Engine e;
+    e.prepare(44100);
+    for (auto& a : paramTable)
+        e.p[a.id] = a.def;
+    e.set(strum, 0);
+    e.set(human, 0);
+    float l[64], r[64];
+    auto sounding = [&]()
+    {
+        std::vector<float> notes;
+        for (auto& v : e.voices)
+            if (v.owner && !v.released)
+                notes.push_back(v.note);
+        std::sort(notes.begin(), notes.end());
+        return notes;
+    };
+    auto moved = [](std::vector<float> notes, int semitones)
+    {
+        for (auto& n : notes)
+            n += semitones;
+        return notes;
+    };
+    auto play = [&](int k)
+    {
+        e.noteOff(-1, -1, -1, true);
+        e.noteOn(k, 1, 0);
+        e.render(l, r, 64);
+        return sounding();
+    };
+    for (int chords : {1, 0})
+    {
+        e.set(mode, !chords);
+        for (int k : {60, 61, 75, 40})
+        {
+            e.trackTranspose = 0;
+            const auto plain = play(k);
+            const int slot = e.latest()->slot;
+            assert(plain.size() == (chords ? 8u : 1u));
+            for (int semitones : {3, -5, 12, -24, 24})
+            {
+                e.trackTranspose = semitones;
+                assert(play(k) == moved(plain, semitones));
+                assert(e.latest()->slot == slot && e.latest()->key == k);
+            }
+        }
+    }
+    // A change leaves the chord that sounds where it is, and its key still releases it.
+    e.set(mode, 0);
+    e.trackTranspose = 0;
+    const auto dawn = play(60);
+    e.trackTranspose = 7;
+    e.render(l, r, 64);
+    assert(sounding() == dawn);
+    e.noteOff(60, 0);
+    assert(sounding().empty() && !e.latest());
+    // A strum already under way finishes in the key it started in.
+    e.trackTranspose = 0;
+    e.set(strum, 12);
+    e.noteOff(-1, -1, -1, true);
+    e.noteOn(60, 1, 0);
+    e.render(l, r, 64);
+    e.trackTranspose = 7;
+    for (int i = 0; i < 120; ++i)
+        e.render(l, r, 64);
+    assert(sounding() == dawn);
+    e.set(strum, 0);
+    // The arpeggiator starts a note of its own on every step, so a held chord follows from the next one.
+    e.trackTranspose = 0;
+    e.noteOff(-1, -1, -1, true);
+    e.set(arp, 7);
+    e.transport(true, true, 0, 120);
+    e.noteOn(60, 1, 0);
+    e.render(l, r, 64);
+    const auto first = sounding();
+    assert(first == dawn);
+    e.trackTranspose = -4;
+    e.render(l, r, 64);
+    assert(sounding() == first);
+    while (e.lastArp == 0)
+        e.render(l, r, 64);
+    assert(sounding() == moved(first, -4));
+    // Loading a sound resets the engine. The host does not call again, so the value stays.
+    e.reset();
+    e.set(arp, 0);
+    assert(play(60) == moved(dawn, -4));
+
+    // The same rule at the CLAP boundary, on the samples: Keys mode at +5 is the key five higher, and a chord at
+    // +12 is the chord with Octave one up, whichever sound is loaded in between.
+    auto pass = [&](Host& h, int k, int semitones, int octaves, bool keys, int later)
+    {
+        h.reset();
+        h.sound(3);
+        h.transpose->set_transpose(h.plug, semitones);
+        h.sound(0);
+        h.set(mode, keys);
+        h.set(octave, octaves);
+        h.play(64);
+        h.event(CLAP_EVENT_NOTE_ON, k);
+        h.play(6400);
+        h.transpose->set_transpose(h.plug, later);
+        h.play(6400);
+        h.event(CLAP_EVENT_NOTE_OFF, k);
+        h.play(6400);
+        h.checksum();
+        return std::pair(h.l, h.r);
+    };
+    Host a(path), b(path);
+    const auto before = a.saved();
+    assert(pass(a, 60, 5, 0, true, 5) == pass(b, 65, 0, 0, true, 0));
+    assert(pass(a, 60, 5, 0, true, -9) == pass(b, 65, 0, 0, true, 0));
+    assert(pass(a, 60, 12, 0, false, 12) == pass(b, 60, 0, 1, false, 0));
+    assert(pass(a, 62, 12, 0, false, 0) == pass(b, 62, 0, 1, false, 0));
+    assert(pass(a, 60, 0, 0, false, 0) == pass(b, 60, 0, 0, false, 0));
+    assert(pass(a, 60, 1, 0, false, 1) != pass(b, 60, 0, 0, false, 0));
+    // Not a parameter: no edit reaches the host and the project bytes stay as they were.
+    a.reset();
+    a.sound(0);
+    a.set(octave, 0);
+    a.set(mode, 0);
+    a.play(64);
+    const int edits = a.changed;
+    const auto zero = a.saved();
+    a.transpose->set_transpose(a.plug, 11);
+    a.play(64);
+    assert(a.saved() == zero && zero == before && a.changed == edits);
+    // A value no host should send stays finite and in range.
+    for (int32_t wild : {INT32_MIN, INT32_MAX})
+    {
+        a.reset();
+        a.transpose->set_transpose(a.plug, wild);
+        a.event(CLAP_EVENT_NOTE_ON, 60);
+        a.play(6400);
+        for (auto* side : {&a.l, &a.r})
+            for (float x : *side)
+                assert(std::isfinite(x) && std::abs(x) <= 1.0001f);
+    }
+    puts("PASSED track transpose on chords, keys, strums and arp, kept over a sound load and out of the state");
+}
 int main(int argc, char** argv)
 {
     assert(argc >= 2);
@@ -1215,6 +1375,7 @@ int main(int argc, char** argv)
         return 0;
     }
     heldTest();
+    transposeTest(argv[1]);
     stackTest();
     rampTest();
     rhythmsTest();
