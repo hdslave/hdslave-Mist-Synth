@@ -26,13 +26,19 @@ awk '
 cat > "$stage/guide/INSTALL.txt" <<END
 hdslave Mist $version for SP-16
 
-Extract the ZIP at the root of the USB stick. The instrument goes in
-Plugins/Mist.clap. The guide, pictures and licenses go in
-PluginDocs/hdslave Mist-docs/.
+1. Unzip this file on your computer.
+2. On the USB stick you start DriftOS from, open the Plugins folder. If the
+   stick has none, make it at the root of the stick.
+3. Drag these two into the Plugins folder:
+     Mist.clap
+     Mist   (a folder: this file, the guide and the licenses are in it)
+   If the computer asks, replace the older copies of these two.
+4. Eject the stick before you pull it out.
 
-Mist.clap replaces Plugins/Riptide.clap, the file name of version 0.6.5
-and earlier. Delete Riptide.clap if it is still on the stick. Projects
-and presets are not affected.
+Mist.clap replaces Riptide.clap, the file name of version 0.6.5 and
+earlier. Delete Riptide.clap if it is still in the Plugins folder.
+Projects and presets are not affected. Those versions kept their guide
+in a folder of PluginDocs on the stick, which you can delete too.
 
 In DriftOS, choose hdslave Mist on a PLUGIN track. See README.md for the
 touch controls and the encoder pages.
@@ -44,5 +50,5 @@ for licence in licenses/*.txt; do
     test "$licence" = licenses/MIT-melodee-screen.txt || cp "$licence" "$stage/guide/licenses/"
 done
 cp third_party/clap/LICENSE "$stage/guide/licenses/MIT-CLAP.txt"
-sh "$kit/template/package.sh" --name "hdslave Mist" "$stage/Mist.clap" \
+sh "$kit/template/package.sh" "$stage/Mist.clap" \
   "$stage/guide" "build/Mist-$version-SP-16.zip"

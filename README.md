@@ -8,7 +8,7 @@ Version **0.6.6** keeps the plug-in ID `com.hdslave.riptide` and the saved proje
 
 ## First play
 
-Extract the ZIP at the root of the DriftOS USB volume. The instrument goes in `Plugins/Mist.clap` and its guide goes in `PluginDocs`.
+Unzip the download on your computer. On the USB stick you start DriftOS from, open the `Plugins` folder (make it at the root of the stick if there is none) and drag `Mist.clap` and the `Mist` folder into it. If the computer asks, replace the older copies of these two. This guide and the licences are in `Mist/docs/`.
 
 Up to version 0.6.5 the file was called `Plugins/Riptide.clap`. Delete that file if it is still on the stick. Projects and presets find Mist by its plug-in ID and are not affected.
 
