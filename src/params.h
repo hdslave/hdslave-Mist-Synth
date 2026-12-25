@@ -296,6 +296,25 @@ inline constexpr Page pages[] = {{"GATE", pattern}, {"PULSE", steps},  {"ARP", a
                                  {"PLAY", strum},   {"SAW", detune},   {"FILTER", filter}, {"ENV", attack},
                                  {"LFO 1", shape1}, {"LFO 2", shape2}, {"ECHO", chorus},   {"SPACE", phaseMix}};
 constexpr int pageCount = int(std::size(pages));
+// Where a setting stands between its ends on the panel. Long times would crowd the short ones into a corner.
+inline bool timed(Id id)
+{
+    return (id >= attack && id <= fall && id != sustain) || id == tail;
+}
+inline float spot(Id id, float v)
+{
+    const auto& p = paramTable[id];
+    const float u = std::clamp((v - p.min) / (p.max - p.min), 0.f, 1.f);
+    return timed(id) ? std::cbrt(u) : u;
+}
+inline float valueAt(Id id, float u)
+{
+    const auto& p = paramTable[id];
+    u = std::clamp(u, 0.f, 1.f);
+    const float v = p.min + (p.max - p.min) * (timed(id) ? u * u * u : u);
+    // A finger cannot find the exact middle of a setting that runs both ways.
+    return p.min < 0 && std::abs(v) < p.max * .03f ? 0 : v;
+}
 inline Id control(int page, int slot, int selectedBank)
 {
     if (pages[page].first == bank)

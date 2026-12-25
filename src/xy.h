@@ -13,10 +13,11 @@ struct XY
         rhythm,
         tone
     };
-    static constexpr int left = 120, top = 72, width = 660, height = 172, laneWidth = width / 6;
+    static constexpr int left = 120, top = 50, width = 660, height = 194, laneWidth = width / 6;
     static constexpr int rates[] = {8, 5, 3, 2, 1, 0};
     static constexpr Id targets[] = {arp, arpDiv, arpWidth, cutoff, detune};
-    static constexpr int buttonX = 396;
+    static constexpr int row = 58; // one of the four buttons beside the pad
+    static constexpr int buttonX = 640, buttonWidth = 120;
     bool open = false, hold = false;
     Mode mode = both;
     uint32_t point = 0;

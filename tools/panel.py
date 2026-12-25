@@ -1,6 +1,6 @@
 """Compile Mist's artwork and gel control surfaces at native panel resolution."""
 import json
-from math import cos, hypot, radians, sin
+from math import hypot
 from PIL import Image
 
 
@@ -58,66 +58,19 @@ def button(w, h, lit=False, tab=False):
     return image
 
 
-def crest(x, y, radii, aspect):
-    """An elliptical ripple with a shadow, a narrow crest and a fading wake."""
-    r = hypot(x * aspect, y)
-    if not r:
-        return (0, 0, 0, 0)
-    light = .48 + .46 * cos(5*x*aspect/r + .22*r + y/r)
-    tint = mix((133, 113, 255), (105, 248, 255), .5 + .5*sin(.21*r + x*.04))
-    for size, strength in radii:
-        distance = r - size
-        if abs(distance) > 2.8:
-            continue
-        glint = max(0, 1-abs(distance-.3)*.85)
-        shadow = max(0, 1-abs(distance+1.1)*.72)
-        c = mix(tint, (238, 247, 255), light*.54) if glint > shadow else (8, 5, 44)
-        return (*c, round(255*strength * (.29+.71*light) * max(glint, shadow)))
-    return (0, 0, 0, 0)
-
-
-def ripples():
-    """Reflection under a dial. The face and its pointer remain clear."""
-    tile = Image.new('RGBA', (130, 40))
-    for y in range(40):
-        for x in range(130):
-            r,g,b,a = crest(x-64.5, y-18, [(8,.66), (13,.63), (19,.33)], .35)
-            fade = min(1, y/5, (39-y)/5, x/14, (129-x)/14)
-            tile.putpixel((x,y), (r,g,b,round(a*fade)))
-    return tile
-
-
-def field(reverse):
-    """A single recessed readout. Leave the centre quiet under both lines of type."""
-    image = Image.new('RGB', (130, 54))
-    for j in range(54):
-        for i in range(130):
-            u = abs(i-64.5)/65
-            top = max(0, 1-j/39)
-            c = mix((7, 7, 36), (43, 37, 101), top**2)
-            c = mix(c, (35, 59, 122), u**5 * (.13+.19*top))
-            x = 129-i if reverse else i
-            f = crest(x+.5, j-23, [(6,.21), (12,.20), (18,.18), (25,.12)], .23)
-            c = mix(c, f, f[3]/255 * (1-x/130)**1.35)
-            if i in (0, 129):
-                c = mix(c, (104, 99, 171) if i == 0 else (4, 4, 22), .85*max(0, 1-((j-25)/23)**2))
-            image.putpixel((i, j), c)
-    return image.convert('RGBA')
-
-
 def lane(live=False, disabled=False):
     """One complete step channel, including the three recessed level slots."""
-    image = Image.new('RGB', (42, 118))
-    for y in range(118):
+    image = Image.new('RGB', (42, 193))
+    for y in range(193):
         for x in range(42):
             u = abs(x-20.5)/21
-            c = mix((7, 5, 35), (38, 35, 90), max(0, 1-y/94)**2)
+            c = mix((7, 5, 35), (38, 35, 90), max(0, 1-y/160)**2)
             if live and y:
-                c = mix(c, (169, 29, 132), (1-.84*y/118)*(.6+.4*u**4))
+                c = mix(c, (169, 29, 132), (1-.84*y/193)*(.6+.4*u**4))
             if y == 0:
                 c = (120, 113, 194)
-            for k in (23, 46, 69):
-                edge = 5-hypot(max(0, abs(x-20.5)-11), max(0, abs(y-k)-3.5))
+            for k in (33.5, 77.5, 121.5):
+                edge = 5-hypot(max(0, abs(x-20.5)-11), max(0, abs(y-k)-13))
                 if edge <= -1.5:
                     continue
                 c = mix(c, (7, 4, 33) if y < k else (65, 60, 122), edge+1.5)
@@ -129,14 +82,15 @@ def lane(live=False, disabled=False):
 
 def segment(live):
     """Small rounded level with matching end caps at every gate width."""
-    image = Image.new('RGBA', (32, 17))
-    for y in range(17):
+    h = 36
+    image = Image.new('RGBA', (32, h))
+    for y in range(h):
         for x in range(32):
-            edge = 4-hypot(max(0, abs(x-15.5)-12), max(0, abs(y-8)-4.5))
+            edge = 4-hypot(max(0, abs(x-15.5)-12), max(0, abs(y-(h-1)/2)-(h/2-4)))
             a, b = ((255, 186, 237), (238, 55, 171)) if live else ((117, 255, 236), (17, 160, 220))
-            c = mix(a, b, y/16)
+            c = mix(a, b, y/(h-1))
             c = mix(c, (255, 255, 255), .58 if y == 1 else .22 if y == 2 else 0)
-            c = mix(c, a, .65 if y == 15 else .19 if y == 14 else 0)
+            c = mix(c, a, .65 if y == h-2 else .19 if y == h-3 else 0)
             c = mix((34, 36, 74), c, edge+.5)
             image.putpixel((x,y), (*c, 255))
     return image
@@ -210,21 +164,41 @@ def touch_wave(root, f):
     f.write('constexpr int radii[] = {' + ','.join(map(str, bounds)) + '};\n')
 
 
+def glass(root, f):
+    """The dark pane behind a picture, and the coverage of its rounded corners."""
+    with Image.open(root/'assets'/'pool.png') as src:
+        pool = src.convert('RGBA').resize((780,244), Image.Resampling.LANCZOS)
+    pane = Image.new('RGBA', (780,187))
+    for y in range(187):
+        dark = .80 + .09*min(1, y/70)
+        for x in range(780):
+            c = mix(pool.getpixel((x,y+53))[:3], (9, 6, 39), dark)
+            pane.putpixel((x,y), (*mix(c, (120, 110, 214), .10*max(0, 1-y/46)**2), 255))
+    emit(f, 'glass', pane)
+    f.write('struct Shoulder { int edge, outside; };\nconstexpr Shoulder shoulder[11][11] = {\n')
+    for y in range(11):
+        f.write('{')
+        for x in range(11):
+            r = hypot(10.5-x, 10.5-y)
+            edge = max(0, 1-abs(r-10)) if max(x, y) < 11 else 0
+            f.write('{%d,%d},' % (round(210*edge), round(256*max(0, min(1, r-10)))))
+        f.write('},\n')
+    f.write('};\n')
+
+
 def generate(root, f):
     f.write('namespace mist::art {\n')
-    for name, file, size in [('pool','pool.png',(780,190)), ('title','mist.png',(176,62)),
-                             ('drop','gel.png',(78,78)), ('arrow','gel.png',(44,44)),
-                             ('pearl','gel.png',(19,19))]:
+    for name, file, size in [('pool','pool.png',(780,244)), ('title','mist.png',(136,48)),
+                             ('bead','gel.png',(31,31)), ('pearl','gel.png',(19,19))]:
         with Image.open(root/'assets'/file) as src:
             emit(f, name, src.convert('RGBA').resize(size, Image.Resampling.LANCZOS))
-    for key, w, h in [('step',38,31), ('pad',91,54), ('tab',63,38), ('patch',185,63)]:
+    for key, w, h in [('step',38,42), ('pad',91,92), ('tab',63,38), ('patch',185,72),
+                      ('mode',100,55), ('wide',120,40), ('small',60,40),
+                      ('choice',124,43), ('third',124,60), ('half',61,43), ('tall',40,60), ('cell',40,35)]:
         emit(f, key, button(w, h, tab=key=='tab'))
         emit(f, key+'On', button(w, h, lit=True, tab=key=='tab'))
-    emit(f, 'readout', button(196,46))
-    emit(f, 'status', button(106,48))
-    emit(f, 'fieldLeft', field(True))
-    emit(f, 'fieldRight', field(False))
-    emit(f, 'ripples', ripples())
+    emit(f, 'status', button(140,40))
+    glass(root, f)
     emit(f, 'lane', lane())
     emit(f, 'playing', lane(live=True))
     emit(f, 'inactive', lane(disabled=True))
@@ -233,17 +207,4 @@ def generate(root, f):
 
     touch_wave(root, f)
 
-    # Translucent annulus beneath the dial markings.
-    ring = Image.new('RGBA',(104,104))
-    for j in range(104):
-        for i in range(104):
-            r = hypot(i-51.5,j-51.5)
-            a = round(233 * min(1, max(0, 51-r)))
-            ring.putpixel((i,j),(8,6,48,a))
-    emit(f, 'ring', ring)
-    # Fixed mark positions keep trigonometry out of display updates.
-    f.write('struct Point {int x, y;};\nconstexpr Point positions[] = {\n')
-    for i in range(121):
-        a = radians(-144+288*i/120)
-        f.write('{%d,%d},' % (round(1024*sin(a)), round(-1024*cos(a))))
-    f.write('};\n}\n')
+    f.write('}\n')

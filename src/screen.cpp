@@ -1,8 +1,10 @@
 #include "screen.h"
 #include "harmony.h"
 #include "type.h"
+#include "voice.h"
 #include <cctype>
 #include <cmath>
+#include <tuple>
 #include <type_traits>
 
 namespace mist
@@ -10,6 +12,7 @@ namespace mist
 namespace
 {
 using Color = uint32_t;
+constexpr int lampX = 164, lampY = 22;
 constexpr Color ink = 0x090627, white = 0xf8faff, ice = 0x76fff0, rose = 0xff7ddd, muted = 0x959bbe;
 constexpr Color blend(Color a, Color b, int amt)
 {
@@ -26,8 +29,6 @@ constexpr Color shade(Color c)
 {
     return 0xff000000 | (((c & 0xfefefe) >> 1) + 0x030520);
 }
-// Precompose the shadows and the clear gel, leaving only dial positions and
-// indicator lights to paint on the UI thread.
 constexpr auto logo = []
 {
     std::array<Color, 244 * Screen::header> tile{};
@@ -36,46 +37,27 @@ constexpr auto logo = []
         {
             int amt = std::min(207, 128 + (244 - x) * 2);
             Color c = 0xff000000 | blend(art::pool[y][x], ink, amt);
-            if (x >= 6 && x < 182 && y >= 3 && y < 65)
-                c = over(c, art::title[y - 3][x - 6]);
+            if (x >= 6 && x < 142 && y >= 1 && y < 49)
+                c = over(c, art::title[y - 1][x - 6]);
             tile[y * 244 + x] = c;
-        }
-    return tile;
-}();
-template <int Index>
-constexpr auto dial = []
-{
-    // One opaque strip per encoder. Include the pool and reflected rings
-    // out to the edges, so restoring a dial needs no background pass.
-    std::array<Color, 130 * 118> tile{};
-    for (int y = 0; y < 118; ++y)
-        for (int x = 0; x < 130; ++x)
-        {
-            Color c = shade(art::pool[y + Screen::header][x + 130 * Index]);
-            if (y >= 78)
-                c = over(c, art::ripples[y - 78][x]);
-            if (x >= 13 && x < 117 && y >= 2 && y < 106)
-                c = over(c, art::ring[y - 2][x - 13]);
-            if (x >= 26 && x < 104 && y >= 15 && y < 93)
-                c = over(c, art::drop[y - 15][x - 26]);
-            tile[y * 130 + x] = c;
         }
     return tile;
 }();
 // The pink light changes the transparent corners of a key, but the
 // opaque centre and its number never change during playback.
+constexpr int keyRows = Screen::body - Screen::keyTop;
 template <bool Live, bool On>
 constexpr auto keyStrip = []
 {
     const auto& lane = Live ? art::playing : art::lane;
     const auto& button = On ? art::stepOn : art::step;
-    std::array<Color, 34 * Screen::pitch> result{};
-    for (int y = 0; y < 34; ++y)
+    std::array<Color, keyRows * Screen::pitch> result{};
+    for (int y = 0; y < keyRows; ++y)
         for (int x = 0; x < Screen::pitch; ++x)
         {
-            auto c = lane[y + 84][x];
-            if (y < 31 && x >= 2 && x < 40)
-                c = over(c, button[y][x - 2]);
+            auto c = lane[y + Screen::keyTop][x];
+            if (y >= 4 && y < 46 && x >= 2 && x < 40)
+                c = over(c, button[y - 4][x - 2]);
             result[y * Screen::pitch + x] = c;
         }
     return result;
@@ -109,7 +91,8 @@ struct Plate
                     : size == 16 ? font16
                     : size == 18 ? font18
                     : size == 21 ? font21
-                                 : font24;
+                    : size == 24 ? font24
+                                 : font28;
         if (body && size >= 16)
             font = size == 21 ? body21 : size == 18 ? body18 : body16;
         int w = -spacing;
@@ -117,7 +100,12 @@ struct Plate
         for (auto* t = s; *t; ++t)
             w += glyph(*t).width + spacing;
         if (w > max && size > 12)
-            return text(x, y, s, size == 24 ? 21 : size == 21 ? 18 : size - 2, c, max, 0, left, body);
+            return text(x, y, s,
+                        size == 28   ? 24
+                        : size == 24 ? 21
+                        : size == 21 ? 18
+                                     : size - 2,
+                        c, max, 0, left, body);
         int pen = 0;
         for (auto* t = s; *t; ++t)
         {
@@ -174,14 +162,6 @@ struct Plate
         for (int x = 0; x < 780; ++x)
             dot(x, y, blend(stops[x / 130], stops[x / 130 + 1], (x % 130) * 256 / 130));
     }
-    void triangle(int x, int y, int r, bool right, Color c)
-    {
-        for (int j = -r; j <= r; ++j)
-        {
-            int w = (r - std::abs(j)) * 5 / 4 + 1;
-            rect(x + (right ? -r * 5 / 8 : r * 5 / 8 - w + 1), y + j, w, 1, c);
-        }
-    }
     void led(int x, int y, int w, bool lit, Color c)
     {
         rect(x, y + 1, w, 4, ink);
@@ -192,9 +172,17 @@ struct Plate
     void voices(int lamps)
     {
         for (int i = 0; i < 8; ++i)
-            led(203 + i * 10, 43, 8, i < lamps, ice);
+            led(lampX + i * 15, lampY, 13, i < lamps, ice);
     }
-    void header(int preset, bool modified, int tempo, int lamps)
+    void button(int x, int width, const char* label, bool on)
+    {
+        if (width == Screen::helpWidth)
+            sprite(x - width / 2, 5, on ? art::smallOn : art::small);
+        else
+            sprite(x - width / 2, 5, on ? art::wideOn : art::wide);
+        text(x, 26, label, 24, on ? ink : ice, width - 12);
+    }
+    void header(int lamps)
     {
         for (int y = 0; y < Screen::header; ++y)
         {
@@ -209,47 +197,25 @@ struct Plate
         }
         for (int j = 0; j < Screen::header; ++j)
             std::copy_n(logo.data() + 244 * j, 244, pixels + 780 * j);
-        sprite(189, 11, art::status);
-        char value[64];
-        std::snprintf(value, sizeof(value), "%d", tempo);
-        text(223, 29, value, 24, white);
-        text(267, 30, "BPM", 14, ice);
+        sprite(152, 5, art::status);
         voices(lamps);
-        for (int side = 0; side < 2; ++side)
-        {
-            int x = side ? 734 : 486;
-            sprite(x, 13, art::arrow);
-            triangle(x + 22, 35, 8, side, white);
-        }
-        sprite(534, 12, art::readout);
-        if (preset >= 0)
-            std::snprintf(value, sizeof(value), "%02d", preset + 1);
-        else
-            std::snprintf(value, sizeof(value), "--");
-        text(554, 34, value, 18, ice);
-        rect(572, 23, 1, 24, 0x6d6cbe);
-        std::snprintf(value, sizeof(value), "%s%s", preset >= 0 ? presetTable[preset].name : "User Sound",
-                      modified ? " *" : "");
-        text(643, 34, value, 21, white, 127);
-        for (int k = 0; k < 5; ++k)
-            rect(708 + k, 33 + k, 9 - 2 * k, 1, ice);
     }
-    void backdrop(int top = Screen::header)
+    void backdrop()
     {
-        for (int y = top; y < 190; ++y)
+        for (int y = Screen::header; y < Screen::tabs - 1; ++y)
             std::transform(art::pool[y], art::pool[y] + 780, pixels + y * 780, shade);
     }
     void gateBase()
     {
-        for (int y = Screen::header; y < 190; ++y)
+        for (int y = Screen::header; y < Screen::tabs - 1; ++y)
         {
             // Leave the centre free of touch targets and meter graphics.
             std::copy_n(art::pool[y] + 340, 100, pixels + y * 780 + 340);
             rect(0, y, 4, 1, ink);
             rect(776, y, 4, 1, ink);
         }
-        rect(340, 86, 1, 104, 0x7871c2);
-        rect(439, 86, 1, 104, 0x7871c2);
+        rect(340, Screen::header + 14, 1, Screen::body - 14, 0x7871c2);
+        rect(439, Screen::header + 14, 1, Screen::body - 14, 0x7871c2);
     }
     void arch(bool right)
     {
@@ -279,20 +245,20 @@ struct Plate
                 continue;
             int x = Screen::column(i);
             if (!full)
-                dirty.add(x, Screen::header, Screen::pitch, 118);
+                dirty.add(x, Screen::header, Screen::pitch, Screen::body);
             bool enabled = i < int(p[steps]), live = i == step;
             int level = std::clamp(grooveLevel(p, i), 0, 3);
             bool on = enabled && level > 0;
             const auto& lane = !enabled ? art::inactive : live ? art::playing : art::lane;
-            for (int j = 0; j < 84; ++j)
+            for (int j = 0; j < Screen::keyTop; ++j)
                 std::copy_n(lane[j], Screen::pitch, pixels + (Screen::header + j) * 780 + x);
             const auto& key = live && enabled ? (on ? keyStrip<true, true> : keyStrip<true, false>)
                                               : (on ? keyStrip<false, true> : keyStrip<false, false>);
-            for (int j = 0; j < 34; ++j)
+            for (int j = 0; j < keyRows; ++j)
             {
-                auto* dst = pixels + (156 + j) * 780 + x;
+                auto* dst = pixels + (Screen::header + Screen::keyTop + j) * 780 + x;
                 auto* src = key.data() + j * Screen::pitch;
-                if (!full && j >= 6 && j < 25)
+                if (!full && j >= 9 && j < 41)
                 {
                     std::copy_n(src, 6, dst);
                     std::copy_n(src + 36, 6, dst + 36);
@@ -304,13 +270,14 @@ struct Plate
                 arch(i == 8);
             // Keep the beat dividers independent of rests and playback.
             if (i % 8 == 4)
-                rect(x, 78, 1, 105, 0x6e6aa7);
+                rect(x, Screen::header + 6, 1, Screen::body - 13, 0x6e6aa7);
             if (live)
             {
-                rect(x + 7, 74, 28, 5, rose);
-                rect(x + 8, 74, 26, 1, 0xffcbf6);
-                for (int j = 0; j < 6; ++j)
-                    rect(x + 15 + j, 79 + j, 12 - j * 2, 1, rose);
+                constexpr int top = Screen::header + 2;
+                rect(x + 7, top, 28, 5, rose);
+                rect(x + 8, top, 26, 1, 0xffcbf6);
+                for (int j = 0; j < 7; ++j)
+                    rect(x + 14 + j, top + 5 + j, 14 - j * 2, 1, rose);
             }
             // Keep both rounded ends when the gate time is short.
             int w = std::clamp(int(p[width] * .32f), 4, 32);
@@ -318,9 +285,10 @@ struct Plate
             const auto& bar = live ? art::current : art::level;
             for (int j = 0; enabled && j < level; ++j)
             {
-                for (int row = 0; row < 17; ++row)
+                int top = Screen::header + Screen::slotTop + Screen::slotPitch * (2 - j);
+                for (int row = 0; row < int(std::size(bar)); ++row)
                 {
-                    auto* out = pixels + (133 - 23 * j + row) * 780 + x + 5;
+                    auto* out = pixels + (top + row) * 780 + x + 5;
                     std::copy_n(bar[row], w - cap, out);
                     std::copy_n(bar[row] + 32 - cap, cap, out + w - cap);
                 }
@@ -329,7 +297,7 @@ struct Plate
                 continue;
             char num[16];
             std::snprintf(num, sizeof(num), "%02d", i + 1);
-            text(x + 21, 171, num, 18, on ? ink : enabled ? white : muted);
+            text(x + 21, Screen::header + Screen::keyTop + 25, num, 21, on ? ink : enabled ? white : muted);
         }
     }
     void padGrid(const float* p, uint32_t held, uint32_t mask, bool full, Screen::Damage& dirty)
@@ -341,120 +309,26 @@ struct Plate
             int x = (i % 8 * 780 + 7) / 8 + 3, y = Screen::header + 2 + (1 - i / 8) * Screen::padRow;
             if (!full)
             {
-                dirty.add(x, y, 91, 54);
-                for (int j = y; j < y + 54; ++j)
+                dirty.add(x, y, 91, 92);
+                for (int j = y; j < y + 92; ++j)
                     std::transform(art::pool[j] + x, art::pool[j] + x + 91, pixels + j * 780 + x, shade);
             }
             bool on = held & (1u << i);
             sprite(x, y, on ? art::padOn : art::pad);
             char name[40];
             std::snprintf(name, sizeof(name), "%02d", i + 1);
-            text(x + 18, y + 13, name, 16, on ? ink : ice);
-            led(x + 65, y + 11, 13, on, rose);
+            text(x + 20, y + 19, name, 18, on ? ink : ice);
+            led(x + 65, y + 16, 14, on, rose);
             if (p[bank] != 2 && i >= 8 && !p[mode])
-                text(x + 45, y + 14, "LIFT", 12, on ? ink : ice);
+                text(x + 45, y + 76, "LIFT", 14, on ? ink : ice);
             padName(p, i, name, sizeof(name));
-            text(x + 45, y + 34, name, 24, on ? ink : white, 82);
+            text(x + 45, y + 49, name, 28, on ? ink : white, 82);
         }
-    }
-    void pointer(int cx, int cy, art::Point pos)
-    {
-        // Project pixel centres along and across the pointer, in 1/1024 px.
-        // A one-pixel coverage ramp smooths both the paint and its recess.
-        int dx = pos.x * 35 / 1024, dy = pos.y * 35 / 1024;
-        for (int j = std::min(0, dy) - 4; j <= std::max(0, dy) + 4; ++j)
-            for (int i = std::min(0, dx) - 4; i <= std::max(0, dx) + 4; ++i)
-            {
-                int u = i * pos.x + j * pos.y, v = std::abs(i * pos.y - j * pos.x);
-                int dist = std::max(v, std::max(11 * 1024 - u, u - 33 * 1024));
-                if (dist >= 3584)
-                    continue;
-                Color& c = pixels[(cy + j) * 780 + cx + i];
-                Color stripe = blend(ink, white, std::clamp((2048 - dist) / 4, 0, 256));
-                c = 0xff000000 | blend(c, stripe, std::min((3584 - dist) / 4, 256));
-            }
-    }
-    void knobs(const float* p, int page, unsigned mask)
-    {
-        constexpr const std::array<Color, 130 * 118>* tiles[] = {&dial<0>, &dial<1>, &dial<2>,
-                                                                 &dial<3>, &dial<4>, &dial<5>};
-        for (int i = 0; i < 6; ++i)
-        {
-            if (!(mask & (1u << i)))
-                continue;
-            int x = 65 + 130 * i, y = 126;
-            Id id = control(page, i, int(p[bank]));
-            const auto& a = paramTable[id];
-            int n = std::clamp(int(120 * (p[id] - a.min) / (a.max - a.min) + .5f), 0, 120);
-            for (int j = 0; j < 118; ++j)
-                std::copy_n(tiles[i]->data() + 130 * j, 130, pixels + (Screen::header + j) * 780 + i * 130);
-            for (int j = 0; j <= 120; j += 5)
-            {
-                auto pos = art::positions[j];
-                int cx = x + pos.x * 45 / 1024, cy = y + pos.y * 45 / 1024;
-                led(cx - 3, cy - 3, 6, j <= n, ice);
-            }
-            pointer(x, y, art::positions[n]);
-        }
-    }
-    void arpLamps(int cursor, int previous, bool full, Screen::Damage& dirty)
-    {
-        for (int i = 0; i < 16; ++i)
-            if (full || i == previous || i == cursor)
-            {
-                int x = Screen::column(i) + 4;
-                led(x, 181, 34, cursor == i, rose);
-                if (!full)
-                    dirty.add(x, 181, 34, 6);
-            }
-    }
-    void fields(const float* p, int page, unsigned mask)
-    {
-        for (int i = 0; i < 6; ++i)
-        {
-            if (!(mask & (1u << i)))
-                continue;
-            int x = i * 130 + 65;
-            auto id = control(page, i, int(p[bank]));
-            const auto& a = paramTable[id];
-            char name[48], v[64];
-            std::snprintf(name, sizeof(name), "%s", a.name);
-            for (char* j = name; *j; ++j)
-                *j = char(std::toupper(*j));
-            formatParam(a, p[id], v, sizeof(v));
-            tile(x - 65, 190, i % 2 ? art::fieldRight : art::fieldLeft);
-            bool disabled = p[mode] && page == 3 && i < 4;
-            text(x, 203, name, 16, disabled ? muted : 0xd5dcff, 120);
-            bool choice = a.kind != Kind::continuous;
-            if (choice)
-            {
-                for (int j = -5; j <= 5; ++j)
-                {
-                    int dx = 57 - std::abs(j);
-                    rect(x - dx, 225 + j, 3, 1, disabled ? muted : 0xc7baff);
-                    rect(x + dx - 2, 225 + j, 3, 1, disabled ? muted : 0xc7baff);
-                }
-            }
-            else
-            {
-                // Centre the fill on zero for bipolar modulation depths.
-                int pos = x - 48 + std::clamp(int((p[id] - a.min) * 96 / (a.max - a.min) + .5f), 0, 96);
-                int zero = a.min < 0 ? x : x - 48;
-                rect(x - 48, 239, 97, 2, 0x363967);
-                if (a.min < 0)
-                    rect(x, 238, 1, 4, 0xb5adf4);
-                rect(std::min(zero, pos), 239, std::abs(pos - zero), 2, 0x42bdd2);
-                rect(pos - 1, 238, 3, 4, ice);
-                rect(pos - 2, 239, 5, 2, ice);
-            }
-            text(x, 225, v, 24, disabled ? muted : ice, choice ? 86 : 111);
-        }
-        waterline(190);
     }
     void tabs(int page, int previous)
     {
         if (previous < 0)
-            rect(0, 244, 780, 41, ink);
+            rect(0, Screen::tabs, 780, 41, ink);
         for (int i = 0; i < pageCount; ++i)
         {
             if (previous >= 0 && i != page && i != previous)
@@ -479,25 +353,25 @@ struct Plate
                 row[x] = 0xff000000 | blend(src[x], ink, dim);
         }
         for (int i = 1; i < 4; ++i)
-            tint(XY::left, XY::top + 43 * i, XY::width, 1, i == 2 ? ice : white, i == 2 ? 80 : 46);
+            tint(XY::left, XY::top + XY::height * i / 4, XY::width, 1, i == 2 ? ice : white, i == 2 ? 80 : 46);
         for (int i = 0; i < 6; ++i)
         {
             int x = XY::left + XY::laneWidth * i;
             if (i)
                 tint(x, XY::top, 1, XY::height, 0xa4cdff, 112);
             if (mode != XY::tone)
-                text(x + 55, 87, divisions[XY::rates[i]], 18, white);
+                text(x + 55, XY::top + 18, divisions[XY::rates[i]], 21, white);
             for (int j = 1; j < 4; ++j)
                 rect(x + j * 55 / 2, 239, 1, 4, 0x98a2ec);
         }
         if (mode == XY::tone)
         {
-            text(175, 87, "TIGHT", 16, white, 94, 2);
-            text(725, 87, "WIDE", 16, white, 94, 2);
+            text(175, XY::top + 18, "TIGHT", 18, white, 94, 2);
+            text(725, XY::top + 18, "WIDE", 18, white, 94, 2);
         }
         for (int y = 0; y < 3; ++y)
         {
-            int n = XY::top + 43 * (y + 1);
+            int n = XY::top + XY::height * (y + 1) / 4;
             rect(XY::left, n - 1, 7, 2, ice);
             rect(773, n - 1, 7, 2, ice);
         }
@@ -517,10 +391,10 @@ struct Plate
         for (int i = 0; i < 4; ++i)
         {
             bool on = i == 3 ? xy.hold : i + 1 == xy.mode;
-            int y = XY::top + 53 * i;
-            rect(0, y, XY::left, 53, ink);
-            sprite(14, y, on ? art::padOn : art::pad);
-            text(59, y + 26, titles[i], 18, on ? ink : (i == 3 ? rose : white), 82);
+            int y = XY::top + XY::row * i;
+            rect(0, y, XY::left, i == 3 ? 285 - y : XY::row, ink);
+            sprite(9, y + 1, on ? art::modeOn : art::mode);
+            text(59, y + 29, titles[i], 21, on ? ink : (i == 3 ? rose : white), 90);
         }
     }
 
@@ -581,51 +455,51 @@ struct Plate
             {"Trance gate",
              {"Tap a number to open or mute that step. Pink marks playback.",
               "Drag across the rows to set levels. Your first edit makes a Custom pattern.",
-              "Tap either side of Rate to change speed. Drag Width up for longer gates."}},
+              "Turn Rate to change speed. Raise Width for longer gates."}},
             {"Pulse",
              {"Steps sets the loop length. Rotate shifts the pattern along the grid.",
               "Route sends the gate to volume, filter cutoff or both. Bounce alternates sides.",
               "Pump ducks each beat. Raise Recovery for a slower swell."}},
             {"Arpeggiator",
-             {"Tap the right half of Mode to turn on the arp. Hold a chord pad.",
-              "Choose Up or Down for runs, or Chord for repeated stabs.",
-              "Rate sets the pulse. Lower Length for shorter notes and add Swing for shuffle."}},
+             {"Tap a pattern to start the arp, then hold a pad. OFF plays plain chords.",
+              "The keys beside it set the note rate. D means dotted and T means triplet.",
+              "Drag in the notes for Length, Swing and Accent. Tap the arrows for Octaves."}},
             {"Chord pads",
              {"Tap a pad to play it. The lit pads show held notes.",
-              "Tap either side of Bank to switch collections. The next control selects the set.",
+              "Turn Bank to switch collections. The next knob selects the set.",
               "Trance 8 spreads each chord over eight voices. Keys plays individual notes."}},
             {"Playing style",
              {"Hold one pad as you press another to hear Glide between chords.",
               "Raise Strum to spread the notes in time. Humanize adds small variations.",
               "Latch keeps a selection playing after release. Set it to Off for momentary play."}},
             {"Super Saw",
-             {"Drag a bubble or its value up or down. The six encoders follow the same order.",
-              "Detune separates the saws. Raise Mix to bring out the six side saws.",
-              "Stereo widens the sound. Raise Sub for bass. Tap Sub Wave to change shape."}},
+             {"Each light is a saw. Drag sideways to detune, and up to add the side six.",
+              "Drag up in the beam for width, and in the wave beside it for more bass.",
+              "Tap a shape for the sub. The stack on the right is the volume."}},
             {"Filter",
-             {"Tap either side of Filter to select low-pass, band-pass or high-pass.",
-              "Drag Cutoff to sweep the filter. Resonance brings out the cutoff frequency.",
-              "Envelope sets sweep depth and direction. Set the sweep times on ENV."}},
+             {"Tap a filter type. Drag the curve sideways for cutoff and up for resonance.",
+              "Drag the pink arrow to set the envelope sweep. The faint curve is its peak.",
+              "Drag up on the keys to open high notes, and on the bars to follow velocity."}},
             {"Envelopes",
-             {"Raise Attack to fade in. Decay is the time to reach the Sustain level.",
-              "Release sets how long the note lasts after you lift your finger.",
-              "VCF Attack and VCF Decay shape the filter sweep. Set its depth on FILTER."}},
+             {"Drag the beads. The first sets the attack, the next two decay and sustain.",
+              "The last sets the release, after the line where you let go of the note.",
+              "The pink envelope sweeps the filter. Set its depth on FILTER."}},
             {"LFO 1",
-             {"Tap Shape and Rate to pick a waveform and a beat division.",
-              "Pitch adds vibrato. Filter moves the cutoff. Level adds tremolo.",
-              "Raise Pan for stereo motion. Try a triangle over two bars."}},
+             {"Tap a wave and how long it takes. Then drag a bead to choose what it moves.",
+              "From left to right: pitch, filter, level and pan. A flat line is off.",
+              "Drag below the middle to turn a wave over. Try a triangle on pan over 2 bars."}},
             {"LFO 2",
-             {"This second modulation runs independently of LFO 1.",
-              "Set Rate to a different division. D means dotted and T means triplet.",
-              "Use Pitch for vibrato or Pan to move the sound across the stereo field."}},
+             {"A second wave, on top of LFO 1. Give it a different length.",
+              "From left to right: pitch, filter, level and pan. A flat line is off.",
+              "The mod wheel adds this wave to the pitch."}},
             {"Chorus and echo",
-             {"Chorus thickens the sound. Speed sets its modulation rate.",
-              "Raise Echo to hear repeats. Try Time at 1/8D against a 1/16 gate.",
-              "Feedback adds more repeats. Raise Reverb here and shape it on SPACE."}},
+             {"Drag up on the waves for chorus. The keys beside them set its speed.",
+              "In the echo, drag up on the left for level and on the right for more repeats.",
+              "Tap the arrows for the echo time. The last picture is the reverb level."}},
             {"Phaser and reverb",
-             {"Raise Phaser to hear the sweep. Speed sets its rate and Feedback its intensity.",
-              "Set reverb on ECHO. Size changes the room and Decay sets the tail.",
-              "Add Shimmer for a bright pitched layer above the reverb."}},
+             {"Drag up on the first curve for the phaser, and on the pink one to sharpen it.",
+              "The large picture is the reverb: drag for size, length and shimmer.",
+              "Set how much reverb you hear on ECHO."}},
         };
         static_assert(std::size(tips) == pageCount);
         static constexpr Tip performance = {
@@ -634,13 +508,13 @@ struct Plate
              "ARP changes rate and length. TONE changes detune and cutoff.",
              "HOLD keeps the last point. Tap HOLD again or BACK to release it."}};
         const auto& tip = page == pageCount ? performance : tips[page];
-        gradient(0, Screen::header, 780, 244 - Screen::header, 0x171544, ink);
-        text(23, 95, tip.name, 24, ice, 520, 0, true);
-        text(660, 95, "Tap this guide to close", 16, white, 222);
-        waterline(115);
+        gradient(0, Screen::header, 780, Screen::tabs - Screen::header, 0x171544, ink);
+        text(23, 78, tip.name, 28, ice, 520, 0, true);
+        text(660, 78, "Tap this guide to close", 16, white, 222);
+        waterline(102);
         for (int i = 0; i < 3; ++i)
         {
-            int y = 137 + i * 38;
+            int y = 131 + i * 42;
             rect(24, y - 3, 9, 6, 0x609bdc);
             gradient(25, y - 4, 7, 8, ice, 0x2694d8);
             rect(26, y - 3, 3, 2, white);
@@ -660,37 +534,87 @@ struct Plate
             sprite(x, y, on ? art::patchOn : art::patch);
             char num[16];
             std::snprintf(num, sizeof(num), "%02d", i + 1);
-            text(x + 22, y + 18, num, 18, accent, 30);
-            text(x + 108, y + 18, presetTable[i].name, 21, on ? ink : white, 142);
+            text(x + 22, y + 21, num, 18, accent, 30);
+            text(x + 108, y + 21, presetTable[i].name, 21, on ? ink : white, 142);
             if (patch[depth])
             {
                 for (int j = 0; j < 16; ++j)
                 {
                     int level = grooveLevel(patch.data(), j);
                     int xx = x + 12 + 7 * j;
-                    tint(xx, y + 37, 5, 15, 0x0e3c96, 132);
+                    tint(xx, y + 40, 5, 21, 0x0e3c96, 132);
                     if (j < int(patch[steps]) && level)
-                        gradient(xx, y + 52 - level * 5, 5, level * 5, accent, on ? 0x163369 : 0x3467db);
+                        gradient(xx, y + 61 - level * 7, 5, level * 7, accent, on ? 0x163369 : 0x3467db);
                 }
-                text(x + 153, y + 44, divisions[int(patch[division])], 16, accent, 50);
+                text(x + 153, y + 51, divisions[int(patch[division])], 16, accent, 50);
             }
             else if (patch[arp])
             {
-                text(x + 28, y + 44, "ARP", 14, accent, 37, 1);
-                text(x + 88, y + 44, arpModes[int(patch[arp])], 16, on ? ink : white, 85);
-                text(x + 153, y + 44, divisions[int(patch[arpDiv])], 16, accent, 50);
+                text(x + 28, y + 51, "ARP", 14, accent, 37, 1);
+                text(x + 88, y + 51, arpModes[int(patch[arp])], 16, on ? ink : white, 85);
+                text(x + 153, y + 51, divisions[int(patch[arpDiv])], 16, accent, 50);
             }
             else
             {
                 char label[32];
                 formatParam(paramTable[attack], patch[attack], label, sizeof(label));
-                text(x + 47, y + 44, "ATTACK", 14, accent, 75, 1);
-                text(x + 129, y + 44, label, 16, on ? ink : white, 90);
+                text(x + 47, y + 51, "ATTACK", 14, accent, 75, 1);
+                text(x + 129, y + 51, label, 16, on ? ink : white, 90);
             }
         }
     }
 };
+#include "views.h"
 } // namespace
+Screen::Choices Screen::choices(int page, int column)
+{
+    // The keys read in the order the host's knob turns: the notes grow longer, the straight ones down the right.
+    if (page == 2)
+        return column == 0 ? Choices{2, 4, 8} : column == 1 ? Choices{3, 3, 9} : Choices{};
+    if (page == 5)
+        return column == 4 ? Choices{1, 3, 3} : Choices{};
+    if (page == 6)
+        return column == 0 ? Choices{1, 4, 4} : Choices{};
+    if (page >= 8 && column == 1)
+        return {3, 5, 14};
+    return (page == 8 || page == 9) && column == 0 ? Choices{1, 4, 4} : Choices{};
+}
+int Screen::choiceAt(int page, int x, int y)
+{
+    const auto set = choices(page, x / cell);
+    if (!set.count)
+        return -1;
+    const int i = std::clamp((x % cell - 3) / set.across(), 0, set.columns - 1) +
+                  std::clamp((y - viewTop) / set.down(), 0, set.rows - 1) * set.columns;
+    return i >= set.count ? -2 : i;
+}
+Screen::Pull Screen::pull(int page, int x, int y, int selectedBank)
+{
+    const int column = x / cell;
+    if (page == 5 && column < 2)
+        return {detune, mix, 230, 150};
+    if (page == 6 && column >= 1 && column <= 3)
+    {
+        // The envelope's track runs above the curve, at the same octaves to the pixel.
+        if (y < curveTrack)
+            return {contour, paramCount, 2 * 5.5f / 9.6f * curveWidth, 0};
+        return {cutoff, resonance, curveWidth, 130};
+    }
+    if (page == 7)
+    {
+        // An attack grows to the left, away from its peak.
+        if (column == 1)
+            return {decay, sustain, envelopeReach, envelopeHeight};
+        if (column == 2)
+            return {sustain, paramCount, 0, envelopeHeight};
+        return {control(page, column, 0), paramCount, column == 0 || column == 4 ? -110.f : 110.f, 150};
+    }
+    if ((page == 8 || page == 9) && column >= 2)
+        // Every bead rides on a crest of its wave. The level's rides on a dip, which reaches the middle.
+        return {control(page, column, 0), paramCount, column == 5 ? 96.f : 0,
+                motionReach * (column == 4 ? 1.f : 2.f)};
+    return {control(page, column, selectedBank)};
+}
 void Screen::Damage::add(int x, int y, int width, int height)
 {
     if (count == rects.size())
@@ -702,42 +626,31 @@ void Screen::Damage::add(int x, int y, int width, int height)
         rects[count++] = {int16_t(x), int16_t(y), uint16_t(width), uint16_t(height)};
 }
 
-Screen::Damage Screen::draw(const float* p, int tempo, int step, int lamps, uint32_t pads, int cursor)
+Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, int cursor, int latest)
 {
     Damage dirty{};
-    Plate r{pixels.data()};
+    Views r{{pixels.data()}};
     constexpr int xyView = pageCount * 2;
     int view = list ? -1 : xy.open ? xyView + int(help) : page + (help ? pageCount : 0);
     bool switched = lastView != view;
     bool edited = lastPreset != preset || !std::equal(painted.begin(), painted.end(), p);
-    bool wasModified = modified;
-    if (edited)
-    {
-        Patch expected{};
-        if (preset >= 0)
-            presetValuesOf(presetTable[preset], expected.data());
-        modified = preset >= 0 && !std::equal(expected.begin() + pattern, expected.end(), p + pattern);
-    }
     // Page changes normally leave the header alone. The guide button
     // has three appearances (closed, open and hidden in the browser).
-    if (lastPreset != preset || tempo != lastTempo || modified != wasModified || list != (lastView == -1) ||
-        (!list && xy.open) != (lastView >= xyView) ||
+    if (lastView == -2 || list != (lastView == -1) || (!list && xy.open) != (lastView >= xyView) ||
         (!list && help) != (lastView >= pageCount && lastView != xyView))
     {
-        r.header(preset, modified, tempo, lamps);
+        r.header(lamps);
+        // The sound list opens from the rotary. Like the pad, it closes here.
+        bool back = list || xy.open;
+        r.button(XY::buttonX, XY::buttonWidth, back ? "BACK" : "XY", back);
         if (!list)
-        {
-            r.sprite(helpX - 19, 19, help ? art::stepOn : art::step);
-            r.text(helpX, 34, "?", 24, help ? ink : white);
-            r.tile(XY::buttonX - 31, 15, xy.open ? art::tabOn : art::tab);
-            r.text(XY::buttonX, 34, xy.open ? "BACK" : "XY", 18, xy.open ? ink : ice, 55);
-        }
+            r.button(helpX, helpWidth, "?", help);
         dirty.add(0, 0, 780, header);
     }
     else if (lamps != lastLamps)
     {
         r.voices(lamps);
-        dirty.add(203, 43, 78, 6);
+        dirty.add(lampX, lampY, 118, 6);
     }
     if (!lamps && !pads)
         step = cursor = -1;
@@ -748,8 +661,7 @@ Screen::Damage Screen::draw(const float* p, int tempo, int step, int lamps, uint
         if (switched || lastPreset != preset)
         {
             for (int y = Screen::header; y < 285; ++y)
-                std::copy_n(art::pool[Screen::header +
-                                      (y - Screen::header) * (190 - Screen::header) / (285 - Screen::header)],
+                std::copy_n(art::pool[Screen::header + (y - Screen::header) * Screen::body / (285 - Screen::header)],
                             780, pixels.data() + y * 780);
             r.tint(0, Screen::header, 780, 285 - Screen::header, ink, 179);
             r.browser(preset);
@@ -761,9 +673,9 @@ Screen::Damage Screen::draw(const float* p, int tempo, int step, int lamps, uint
         if (switched)
         {
             if (xy.open)
-                r.rect(0, 244, 780, 41, ink);
+                r.rect(0, tabs, 780, 41, ink);
             r.guide(xy.open ? pageCount : page);
-            dirty.add(0, header, 780, (xy.open ? 285 : 244) - header);
+            dirty.add(0, header, 780, (xy.open ? 285 : tabs) - header);
         }
     }
     else if (xy.open)
@@ -813,22 +725,12 @@ Screen::Damage Screen::draw(const float* p, int tempo, int step, int lamps, uint
     else
     {
         bool grid = page == 3 || page == 4;
-        bool dials = page == 2 || page >= 5;
-        bool whole = switched || (!dials && edited);
-        unsigned mask = whole ? 63 : 0;
+        bool views = pictures(page);
+        bool whole = switched || (!views && edited);
         if (whole)
-            dirty.add(0, header, 780, 244 - header);
-        else if (edited)
         {
-            for (int i = 0; i < 6; ++i)
-            {
-                auto id = control(page, i, int(p[bank]));
-                if (painted[id] != p[id])
-                {
-                    mask |= 1u << i;
-                    dirty.add(130 * i, header, 130, 244 - header);
-                }
-            }
+            r.waterline(tabs - 1);
+            dirty.add(0, header, 780, tabs - header);
         }
         if (grid && (whole || pads != lastPads))
         {
@@ -836,19 +738,86 @@ Screen::Damage Screen::draw(const float* p, int tempo, int step, int lamps, uint
                 r.backdrop();
             r.padGrid(p, pads, whole ? 0xffffu : pads ^ lastPads, whole, dirty);
         }
-        if (dials && mask)
-            r.knobs(p, page, mask);
         if (page <= 1 && (whole || step != lastStep))
             r.sequencer(p, step, lastStep, whole, dirty);
-        if (page == 2 && (mask || cursor != lastCursor))
+        if (views)
         {
-            // Restoring any dial also restores the background under the arp strip.
-            r.arpLamps(cursor, lastCursor, mask != 0, dirty);
-            if (mask && !whole && cursor != lastCursor)
-                dirty.add(0, 181, 780, 6);
+            unsigned changes = whole ? 63 : 0;
+            for (int i = 0; edited && i < 6; ++i)
+                if (Id id = control(page, i, 0); painted[id] != p[id])
+                    changes |= 1u << i;
+            // ECHO shows the reverb that SPACE sets up.
+            if (page == 10 && (painted[size] != p[size] || painted[tail] != p[tail]))
+                changes |= 0x20;
+            int notes = lastNotes;
+            if (page == 2)
+            {
+                // The arp plays the newest held pad. Once released, show how that pad would play now.
+                notes = std::max(1, latest & 15);
+                if (!pads)
+                {
+                    const auto next = chord(p, latest >> 4);
+                    notes = p[mode] ? 1 : next.count - (next.hasBass && p[bass] <= 0);
+                }
+                if (notes != lastNotes)
+                    changes |= 4;
+            }
+            if (whole)
+            {
+                r.restore(0, header, 780, viewTop - header);
+                r.restore(0, Views::foot, 780, tabs - 1 - Views::foot);
+            }
+            const Views::Group* set;
+            const int count = Views::groups(page, set);
+            bool rolled = false;
+            for (int i = 0; i < count; ++i)
+            {
+                const auto& part = set[i];
+                if (!(part.uses & changes))
+                    continue;
+                if (choices(page, part.column).count)
+                {
+                    r.choices(p, page, part.column, whole ? -1 : int(painted[control(page, part.column, 0)]), dirty);
+                    continue;
+                }
+                if (whole)
+                    r.surround(part.column, part.width);
+                else if (page == 7)
+                    std::tie(r.from, r.to) = Views::reached(part.uses & changes);
+                if (page == 2 && part.column == 2)
+                {
+                    rolled = true;
+                    if (!whole)
+                    {
+                        // Only the notes move. The glass around them stays.
+                        r.roll(p, notes, cursor, 255);
+                        dirty.add(Views::rollLeft, Views::rollTop, 16 * Views::tickWidth, Views::rollHeight);
+                        continue;
+                    }
+                }
+                r.picture(p, page, part.column, notes, cursor);
+                if (whole)
+                    continue;
+                const int left = std::max(part.column * cell, r.from);
+                dirty.add(left, viewTop, std::min((part.column + part.width) * cell, r.to) - left, viewHeight);
+            }
+            if (page == 2 && !rolled && cursor != lastCursor)
+            {
+                // The light moves within a pair of steps. A new bar brings the next sixteen.
+                auto pair = [](int at) { return at < 0 ? 0u : 1u << ((at & 15) >> 1); };
+                const bool turned = (std::max(0, cursor) ^ std::max(0, lastCursor)) & ~15;
+                const unsigned pairs = turned ? 255 : pair(cursor) | pair(lastCursor);
+                r.roll(p, notes, cursor, pairs);
+                if (turned)
+                    dirty.add(Views::rollLeft, Views::rollTop, 16 * Views::tickWidth, Views::rollHeight);
+                else
+                    for (int i = 0; i < 8; ++i)
+                        if (pairs & (1u << i))
+                            dirty.add(Views::rollLeft + i * 2 * Views::tickWidth, Views::rollTop,
+                                      2 * Views::tickWidth, Views::rollHeight);
+            }
+            lastNotes = notes;
         }
-        if (mask)
-            r.fields(p, page, mask);
     }
     if (!list && !xy.open && switched)
     {
@@ -857,11 +826,11 @@ Screen::Damage Screen::draw(const float* p, int tempo, int step, int lamps, uint
         {
             r.tabs(page, old);
             if (old < 0)
-                dirty.add(0, 244, 780, 41);
+                dirty.add(0, tabs, 780, 41);
             else
             {
-                dirty.add(65 * old, 244, 65, 41);
-                dirty.add(65 * page, 244, 65, 41);
+                dirty.add(65 * old, tabs, 65, 41);
+                dirty.add(65 * page, tabs, 65, 41);
             }
         }
     }
@@ -869,7 +838,6 @@ Screen::Damage Screen::draw(const float* p, int tempo, int step, int lamps, uint
         std::copy_n(p, paramCount, painted.begin());
     lastView = view;
     lastPreset = preset;
-    lastTempo = tempo;
     lastLamps = lamps;
     lastStep = step;
     lastCursor = cursor;

@@ -44,7 +44,7 @@ In DriftOS, choose hdslave Mist on a PLUGIN track. See README.md for the
 touch controls and the encoder pages.
 END
 cp LICENSE.txt "$stage/guide/"
-cp docs/gate.png docs/xy.png "$stage/guide/docs/"
+cp docs/gate.png docs/filter.png docs/xy.png "$stage/guide/docs/"
 # Nothing in this build comes from the Melodee screen header.
 for licence in licenses/*.txt; do
     test "$licence" = licenses/MIT-melodee-screen.txt || cp "$licence" "$stage/guide/licenses/"

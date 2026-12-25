@@ -99,7 +99,7 @@ struct Plugin
     enum Work : uint32_t { patch = 1, edit = 2, perform = 4 };
     std::atomic<uint32_t> pending{0};
     std::atomic<bool> redraw{true}, opened{false};
-    std::atomic<int> touch{-1}, tapped{-1}, tempo{138}, cursor{0}, lamps{0}, step{0};
+    std::atomic<int> touch{-1}, tapped{-1}, cursor{0}, lamps{0}, step{0}, latest{0};
     std::atomic<uint32_t> pads{0}, heartbeat{0};
     int audition = -1;
     uint32_t lastBeat = 0, timeout = 0;
@@ -168,17 +168,26 @@ struct Plugin
             remote->changed(host);
         suggest();
     }
-    void change(uint32_t id, float value)
+    bool change(uint32_t id, float value)
     {
         value = clampParam(paramTable[id], value);
         if (values[id].exchange(value) == value)
-            return;
+            return false;
 
         changed[id] = true;
         pending.fetch_or(edit, std::memory_order_release);
         draw();
         if (id == bank)
             remap();
+        return true;
+    }
+    // An edit made on the panel: the project changes and the host hears about it.
+    void edited()
+    {
+        mark();
+        wake();
+        if (params && params->request_flush)
+            params->request_flush(host);
     }
 };
 Plugin& of(const clap_plugin* p)
@@ -188,6 +197,9 @@ Plugin& of(const clap_plugin* p)
 void setAll(Plugin& p, const float* v)
 {
     p.clearXY();
+    // A finger still on a setting must not pull the new sound back to the old one. On a pad it plays on.
+    if (p.screen.drag != -3)
+        p.screen.drag = -1;
     bool remap = p.values[bank] != v[bank];
     for (unsigned i = 0; i < paramCount; ++i)
     {
@@ -773,19 +785,28 @@ clap_process_status pluginProcess(const clap_plugin* plugin, const clap_process*
         for (auto& v : p.engine.voices)
             if (v.owner)
                 ++lights;
-        uint32_t pads = 0;
+        uint32_t pads = 0, newest = 0;
+        int latest = p.latest.load(std::memory_order_relaxed);
         for (int i = 0; i < p.engine.heldEnd; ++i)
-            if (p.engine.held[i].id)
-                pads |= 1u << p.engine.held[i].slot;
+        {
+            const auto& h = p.engine.held[i];
+            if (!h.id)
+                continue;
+            pads |= 1u << h.slot;
+            if (h.id > newest)
+            {
+                newest = h.id;
+                latest = h.slot * 16 + h.count;
+            }
+        }
         bool moved = p.lamps.exchange(lights) != lights;
+        moved |= p.latest.exchange(latest) != latest; // before the pad that explains it
         moved |= p.pads.exchange(pads) != pads;
-        int tempo = int(p.engine.bpm + .5);
-        moved |= p.tempo.exchange(tempo) != tempo;
         int current = p.engine.stepIndex();
         if (lights || pads)
         {
             moved |= p.step.exchange(current) != current;
-            int cursor = Grid::wrap(p.engine.arpGrid.index, 16);
+            int cursor = int(uint64_t(p.engine.arpGrid.index) & 0x3fffffff);
             moved |= p.cursor.exchange(cursor) != cursor;
         }
         // A held touch only needs an occasional redraw for the lost-UP
@@ -851,7 +872,7 @@ uint32_t renderScreen(const void* plugin, const sixteen_screen_surface_t* s, boo
     // Effect-only frames reuse the clean panel without polling the synth.
     Screen::Damage changes{};
     if (redraw || full)
-        changes = page.draw(p.snapshot().data(), p.tempo, p.step, p.lamps, p.pads, p.cursor);
+        changes = page.draw(p.snapshot().data(), p.step, p.lamps, p.pads, p.cursor, p.latest);
     if (p.ripple.advance(s->now_ms, changes) && p.panel && p.panel->request_redraw)
         p.panel->request_redraw(p.host);
     auto n = page.present(*s, full, d, count, changes);
@@ -914,8 +935,10 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
         s.drag = -1;
         if (p.touch.exchange(-1) >= 0)
             p.wake();
-        if (!s.list && y < Screen::header && std::abs(x - XY::buttonX) < 48)
+        if (y < Screen::header && std::abs(x - XY::buttonX) < XY::buttonWidth / 2 + 8)
         {
+            if (s.list)
+                return selectorPush(plugin); // BACK
             p.clearXY();
             s.xy.open = !s.xy.open;
             s.xy.hold = false;
@@ -923,13 +946,13 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
             p.draw();
             return true;
         }
-        if (!s.list && y < Screen::header && std::abs(x - Screen::helpX) < 23)
+        if (!s.list && y < Screen::header && std::abs(x - Screen::helpX) < Screen::helpWidth / 2 + 8)
         {
             s.help = !s.help;
             p.draw();
             return true;
         }
-        if (s.help && y >= Screen::header && (s.xy.open || y < 244))
+        if (s.help && y >= Screen::header && (s.xy.open || y < Screen::tabs))
         {
             // A dismissal must not edit the control underneath the guide.
             s.help = false;
@@ -937,18 +960,11 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
             return true;
         }
         if (y < Screen::header)
-        {
-            if (x >= Screen::previous && x < Screen::sound)
-                return selectorTurn(plugin, -1);
-            if (x >= Screen::next)
-                return selectorTurn(plugin, 1);
-            if (x >= Screen::sound)
-                return selectorPush(plugin);
             return true; // The glass also accepts a stroke away from the controls.
-        }
         if (s.list)
         {
-            int index = (y - Screen::header) / Screen::soundRow * 4 + x * 4 / 780;
+            // Three rows leave one line of pixels over at the bottom.
+            int index = std::min(2, (y - Screen::header) / Screen::soundRow) * 4 + x * 4 / 780;
             choose(p, index);
             return true;
         }
@@ -956,7 +972,7 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
         {
             if (x < XY::left)
             {
-                int row = (y - XY::top) / 53;
+                int row = (y - XY::top) / XY::row;
                 if (row >= 3)
                 {
                     s.xy.hold = !s.xy.hold;
@@ -975,31 +991,42 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
                 return true;
             s.drag = -4;
         }
-        else if (y >= 244)
+        else if (y >= Screen::tabs)
         {
             s.page = x / 65;
             p.suggest();
             p.draw();
             return true;
         }
-        // Dials and their readouts share a vertical drag. Touching a continuous
-        // dial leaves its value alone until the finger moves.
-        else if (y >= 190 || s.page == 2 || s.page >= 5)
+        else if (Screen::pictures(s.page))
         {
-            s.drag = control(s.page, x / 130, int(p.values[bank].load()));
+            const int choice = Screen::choiceAt(s.page, x, y);
+            if (choice != -1)
+            {
+                // The key under the first touch counts, wherever the finger drifts from there.
+                if (choice >= 0 && p.change(control(s.page, x / Screen::cell, 0), float(choice)))
+                    p.edited();
+                return true;
+            }
+            const auto pull = Screen::pull(s.page, x, y, 0);
+            s.drag = pull.id;
+            s.second = pull.second == paramCount ? -1 : int(pull.second);
+            s.across = pull.across;
+            s.up = pull.up;
             s.prevY = y;
             s.prevX = x;
             s.dragValue = p.values[s.drag];
+            s.spots[0] = spot(pull.id, s.dragValue);
+            if (s.second >= 0)
+                s.spots[1] = spot(pull.second, p.values[s.second]);
             s.pulled = false;
             auto& a = paramTable[s.drag];
-            if (a.kind != Kind::continuous)
-            {
-                float v = s.dragValue + (x % 130 < 65 ? -1 : 1);
-                s.dragValue = v > a.max ? a.min : v < a.min ? a.max : v;
-                p.change(s.drag, s.dragValue);
-            }
-            else
+            // Touching a picture leaves its settings alone until the finger moves.
+            if (a.kind == Kind::continuous)
                 return true;
+            float v = s.dragValue + (x % Screen::cell < Screen::cell / 2 ? -1 : 1);
+            s.dragValue = v > a.max ? a.min : v < a.min ? a.max : v;
+            p.change(s.drag, s.dragValue);
         }
         else if (s.page == 0 || s.page == 1)
         {
@@ -1017,7 +1044,7 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
     }
     if (s.drag == -3)
     {
-        int slot = std::clamp((189 - y) / Screen::padRow, 0, 1) * 8 + x * 8 / 780;
+        int slot = std::clamp((Screen::header + 2 * Screen::padRow - 1 - y) / Screen::padRow, 0, 1) * 8 + x * 8 / 780;
         if (down)
             p.tapped = slot;
         p.touch = slot;
@@ -1026,13 +1053,14 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
         p.draw();
         return true;
     }
+    bool moved = down && s.drag >= 0; // The tap itself has made its change.
     if (s.drag == -2)
     {
         int index = Screen::stepAt(x);
         if (index < 0)
             return true;
-        int level = std::clamp((155 - y) / 25 + 1, 0, 3);
-        if (y >= 155)
+        int level = Screen::levelAt(y);
+        if (y >= Screen::header + Screen::keyTop)
         {
             if (s.prevX == index)
                 return true;
@@ -1043,32 +1071,41 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
             auto v = p.snapshot();
             for (int i = 0; i < 16; ++i)
                 p.change(step0 + i, grooveLevel(v.data(), i));
-            p.change(pattern, 8);
+            moved = p.change(pattern, 8);
         }
-        p.change(step0 + index, level);
+        moved |= p.change(step0 + index, level);
         s.prevX = index;
     }
     else if (s.drag >= 0)
     {
         auto& a = paramTable[s.drag];
-        // A stepped dial has moved at the tap. A finger may drift 25 pixels before that turns into a drag.
-        constexpr int drift = 25;
-        if (!down && a.kind != Kind::continuous && !s.pulled)
+        // A stepped setting has moved at the tap, so a finger may drift 25 pixels before that turns into a drag.
+        const bool stepped = a.kind != Kind::continuous;
+        const int drift = stepped ? 25 : 8;
+        if (!down && !s.pulled)
         {
-            if (std::abs(s.prevY - y) <= drift)
+            const int dx = x - s.prevX, dy = y - s.prevY;
+            if (std::abs(dy) <= drift && (stepped || std::abs(dx) <= drift))
                 return true;
             s.pulled = true;
-            s.prevY += s.prevY > y ? -drift : drift;
+            s.prevX += std::clamp(dx, -drift, drift);
+            s.prevY += std::clamp(dy, -drift, drift);
         }
-        if (!down)
-            p.change(s.drag, s.dragValue + (s.prevY - y) * ((a.max - a.min) > 32 ? (a.max - a.min) / 145.f : .1f));
+        const float dx = x - s.prevX, dy = s.prevY - y;
+        if (!down && stepped)
+            moved = p.change(s.drag, s.dragValue + dy * .1f);
+        else if (!down)
+        {
+            const float right = s.across ? dx / s.across : 0, higher = s.up ? dy / s.up : 0;
+            moved = p.change(s.drag, valueAt(Id(s.drag), s.spots[0] + right + (s.second < 0 ? higher : 0)));
+            if (s.second >= 0)
+                moved |= p.change(s.second, valueAt(Id(s.second), s.spots[1] + higher));
+        }
     }
     else
         return p.ripple.held;
-    p.mark();
-    p.wake();
-    if (p.params && p.params->request_flush)
-        p.params->request_flush(p.host);
+    if (moved)
+        p.edited();
     return true;
 }
 const sixteen_plugin_screen_t panelExtension{sizeof(sixteen_plugin_screen_t),

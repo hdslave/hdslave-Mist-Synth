@@ -138,7 +138,7 @@ int main()
     assert(peak > .05f && i.value(mist::arp) == 7 && i.hostThreadViolations() == 0);
     // A held XY point is performance input. Check all three modes in
     // DriftOS while notes and the full effects stack continue.
-    assert(screen.touch(0, 396, 34));
+    assert(screen.touch(0, 640, 25));
     screen.releaseTouch();
     assert(screen.touch(0, 59, 260));
     screen.releaseTouch();
@@ -146,7 +146,7 @@ int main()
     assert(beforeXY);
     for (int mode = 0; mode < 3; ++mode)
     {
-        assert(screen.touch(0, 59, 98 + 53 * mode));
+        assert(screen.touch(0, 59, 79 + 58 * mode));
         screen.releaseTouch();
         for (int frame = 0; frame < 48; ++frame)
         {
@@ -163,7 +163,7 @@ int main()
         auto afterXY = i.saveState();
         assert(afterXY && beforeXY.value() == afterXY.value());
     }
-    assert(screen.touch(0, 396, 34));
+    assert(screen.touch(0, 640, 25));
     screen.releaseTouch();
     block();
     assert(i.hostThreadViolations() == 0);

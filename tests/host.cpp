@@ -10,6 +10,7 @@
 #include <cassert>
 #include <dlfcn.h>
 #include <string>
+#include <tuple>
 
 using namespace mist;
 extern "C" __attribute__((noinline)) void startCount()
@@ -34,6 +35,7 @@ struct Host
     clap_input_events in{};
     clap_output_events out{};
     int changed = 0;
+    static inline int marks = 0; // How often the plug-in called the project edited.
     int64_t now = 0;
     double tempo = 138;
     std::vector<float> l, r;
@@ -50,7 +52,11 @@ struct Host
         auto* factory = static_cast<const clap_plugin_factory*>(entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
         host.clap_version = CLAP_VERSION;
         host.name = "Panel test";
-        host.get_extension = [](const clap_host*, const char*) -> const void* { return nullptr; };
+        host.get_extension = [](const clap_host*, const char* id) -> const void*
+        {
+            static const clap_host_state edits{[](const clap_host*) { ++marks; }};
+            return std::strcmp(id, CLAP_EXT_STATE) ? nullptr : &edits;
+        };
         plug = factory->create_plugin(factory, &host, "com.hdslave.riptide");
         assert(plug && plug->init(plug));
         screen = static_cast<const sixteen_plugin_screen_t*>(plug->get_extension(plug, SIXTEEN_EXT_SCREEN));
@@ -201,7 +207,7 @@ struct Host
     }
     void wakeTest(const std::vector<uint32_t>& base)
     {
-        // Draw across the glass from the title, without editing a dial.
+        // Draw across the glass from the title, without editing a control.
         auto next = base, presented = base;
         sixteen_screen_surface_t s{sizeof(s), 2, next.data(), 780, 285, 790, 0, UINT32_MAX - 110};
         auto render = [&](unsigned capacity)
@@ -306,6 +312,191 @@ struct Host
         tap(32, 265);
         puts("PASSED ripple clipping, retrigger, time wrap, rectangle coverage and idle restore");
     }
+    // The pictures of the sound pages: keys set their choice, drags follow the finger from where it landed.
+    template <class F> void gestures(F page)
+    {
+        auto drag = [&](int x, int y, std::initializer_list<std::pair<int, int>> path)
+        {
+            assert(screen->touch(plug, SIXTEEN_TOUCH_DOWN, x, y));
+            for (auto [dx, dy] : path)
+                assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, x + dx, y + dy));
+            assert(screen->touch(plug, SIXTEEN_TOUCH_UP, x, y));
+        };
+        // Everything but the named settings must stay where it was.
+        auto all = [&]
+        {
+            std::vector<double> v(paramCount);
+            for (int i = 0; i < int(paramCount); ++i)
+                v[i] = value(Id(i));
+            return v;
+        };
+        auto near = [](double a, double b) { return std::abs(a - b) < .01; };
+        struct Keys
+        {
+            int page, column, across, down, count;
+        };
+        for (auto [i, column, across, down, count] :
+             {Keys{2, 0, 2, 4, 8}, Keys{2, 1, 3, 3, 9}, Keys{5, 4, 1, 3, 3}, Keys{6, 0, 1, 4, 4}, Keys{8, 0, 1, 4, 4},
+              Keys{8, 1, 3, 5, 14}, Keys{9, 0, 1, 4, 4}, Keys{9, 1, 3, 5, 14}, Keys{10, 1, 3, 5, 14},
+              Keys{11, 1, 3, 5, 14}})
+        {
+            page(i);
+            const Id id = control(i, column, 0);
+            const double first = value(id);
+            for (int k = 0; k < across * down; ++k)
+            {
+                const int x = column * 130 + 130 * (2 * (k % across) + 1) / (2 * across);
+                const int y = 53 + 187 * (2 * (k / across) + 1) / (2 * down);
+                auto before = all();
+                tap(x, y);
+                if (k < count)
+                    before[id] = k;
+                assert(before == all());
+                const int edits = marks;
+                tap(x, y); // The lit key changes nothing.
+                assert(before == all() && marks == edits);
+                // The finger may slide onto another key before it lifts.
+                drag(x, y, {{12, 9}, {-30, 40}, {60, -20}});
+                assert(before == all());
+            }
+            set(id, first);
+        }
+        struct Pull
+        {
+            int page, x, y, dx, dy; // past the first eight pixels
+            Id id;
+            double change;
+            Id second = paramCount;
+            double other = 0;
+        };
+        const Pull pulls[] = {
+            {5, 65, 123, 23, -30, detune, 10, mix, 20},
+            {5, 200, 180, -46, 15, detune, -20, mix, -10},
+            {5, 325, 150, 20, -30, spread, 100 / 3.}, // up and right both add
+            {5, 455, 150, 0, 15, sub, -10},
+            {5, 715, 150, 0, -15, volume, 10},
+            {6, 200, 170, 37, -13, cutoff, 10, resonance, 10},
+            {6, 300, 65, 53, 40, contour, 25},
+            {6, 585, 150, 0, -30, tracking, 20},
+            {6, 715, 150, 0, -30, sensitivity, 20},
+            {7, 325, 120, 60, 30, sustain, -20},
+            {8, 325, 150, 40, -36, Id(shape1 + 2), 50},
+            {8, 455, 150, 0, 36, Id(shape1 + 3), -50},
+            {8, 585, 150, 0, -36, Id(shape1 + 4), 50},
+            {8, 715, 150, 24, 0, Id(shape1 + 5), 50},
+            {9, 715, 150, 0, -36, Id(shape2 + 5), 50},
+            {10, 65, 150, 0, -30, chorus, 20},
+            {10, 325, 150, 0, -30, echo, 20},
+            {10, 585, 150, 0, 15, feedback, -9.3},
+            {10, 715, 150, 0, -30, reverb, 18},
+            {11, 65, 150, 0, -30, phaseMix, 20},
+            {11, 325, 150, 0, -30, phaseFeedback, 20},
+            {11, 455, 150, 0, -30, size, 20},
+            {11, 715, 150, 30, 0, shimmer, 20},
+        };
+        for (const auto& g : pulls)
+        {
+            page(g.page);
+            const double was = value(g.id), other = g.second == paramCount ? 0 : value(g.second);
+            const auto& a = paramTable[g.id];
+            set(g.id, (a.min + a.max) / 2);
+            if (g.second != paramCount)
+                set(g.second, 50);
+            auto start = all();
+            const int ex = g.dx > 0 ? 8 : g.dx < 0 ? -8 : 0, ey = g.dy > 0 ? 8 : g.dy < 0 ? -8 : 0;
+            tap(g.x, g.y);
+            drag(g.x, g.y, {{ex, ey}, {ex / 2, ey / 2}});
+            assert(start == all());
+            // The first eight pixels steady a tap. The drag starts from there.
+            drag(g.x, g.y, {{ex, ey}, {ex * 2, ey * 2}, {g.dx + ex, g.dy + ey}});
+            auto end = all();
+            assert(near(end[g.id], start[g.id] + g.change));
+            if (g.second != paramCount)
+                assert(near(end[g.second], start[g.second] + g.other));
+            end[g.id] = start[g.id];
+            if (g.second != paramCount)
+                end[g.second] = start[g.second];
+            assert(start == end);
+            // Beyond the end the value holds, and the project does not count as edited.
+            const float limit = g.change > 0 ? a.max : a.min;
+            set(g.id, limit);
+            if (g.second != paramCount)
+                set(g.second, g.other > 0 ? paramTable[g.second].max : paramTable[g.second].min);
+            const int edits = marks;
+            const int far = std::min(g.dx * 2 + ex, 779 - g.x);
+            drag(g.x, g.y, {{ex * 2, ey * 2}, {g.dx + ex, g.dy + ey}, {far, g.dy * 2 + ey}});
+            assert(value(g.id) == limit && marks == edits);
+            set(g.id, was);
+            if (g.second != paramCount)
+                set(g.second, other);
+        }
+        // Times follow the bead: a third root spreads the short ones. Attacks grow away from their peak.
+        for (auto [id, x, way] : {std::tuple{attack, 65, -1}, std::tuple{decay, 195, 1}, std::tuple{release, 455, 1},
+                                  std::tuple{sweep, 585, -1}, std::tuple{fall, 715, 1}, std::tuple{tail, 585, 1}})
+        {
+            page(id == tail ? 11 : 7);
+            const auto& a = paramTable[id];
+            const double was = value(id), held = value(sustain);
+            const int span = id == tail ? 150 : 110;
+            set(id, a.min);
+            drag(x, 150, {{way * 20, 0}, {way * (8 + span / 2), 0}});
+            assert(near(value(id), a.min + (a.max - a.min) * .125));
+            drag(x, 150, {{way * 20, 0}, {way * (8 + span / 2), 0}});
+            assert(std::abs(value(id) - a.max) < .01 * a.max);
+            assert(value(sustain) == held);
+            set(id, was);
+        }
+        // A new sound ends the drag, so the finger cannot pull it back to the old one.
+        page(5);
+        sound(1);
+        assert(screen->touch(plug, SIXTEEN_TOUCH_DOWN, 65, 150));
+        assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, 90, 120));
+        assert(screen->selector_turn(plug, 1));
+        const auto fresh = all();
+        const int edits = marks;
+        screen->touch(plug, SIXTEEN_TOUCH_MOVE, 100, 110);
+        screen->touch(plug, SIXTEEN_TOUCH_UP, 100, 110);
+        assert(fresh == all() && marks == edits);
+        sound(0);
+        // The middle of a setting that runs both ways is easy to find again.
+        page(8);
+        const Id both = Id(shape1 + 3);
+        const double was = value(both);
+        set(both, 50);
+        drag(455, 150, {{0, 20}, {0, 8 + 37}});
+        assert(value(both) == 0);
+        set(both, was);
+        // A finger that drifts during a tap on a stepped setting steps it once; further on it drags, from there.
+        page(2);
+        const double octaves = value(arpRange);
+        set(arpRange, 1);
+        for (int y : {80, 230})
+            for (int dy : {-25, -6, 12, 18})
+            {
+                drag(360, y, {{3, dy / 2}, {3, dy}, {3, dy / 2}});
+                assert(value(arpRange) == 2);
+                drag(290, y, {{3, dy / 2}, {3, dy}, {3, dy / 2}});
+                assert(value(arpRange) == 1);
+            }
+        tap(290, 150); // Below the first choice comes the last.
+        assert(value(arpRange) == 3);
+        tap(360, 150);
+        assert(value(arpRange) == 1);
+        drag(360, 200, {{0, -10}, {0, -26}, {0, -35}}); // ten pixels past the drift: one more
+        assert(value(arpRange) == 3);
+        set(arpRange, octaves);
+        page(10);
+        const double gap = value(echoTime);
+        set(echoTime, 4);
+        tap(500, 150);
+        assert(value(echoTime) == 5);
+        tap(410, 230);
+        assert(value(echoTime) == 4);
+        set(echoTime, gap);
+        page(5);
+        tap(585, 80);
+        assert(value(subWave) == 0);
+    }
     void panel()
     {
         reset();
@@ -322,65 +513,173 @@ struct Host
             page(i);
             picture(names[i]);
         }
-        tap(320, 35);
+        tap(740, 25);
         for (int i = 0; i < pageCount; ++i)
         {
             page(i);
             picture(("guide-" + std::string(names[i])).c_str());
         }
         page(0);
-        tap(25, 171);
+        tap(25, 219);
         assert(value(pattern) == 0);
+        const auto gate = picture();
         assert(screen->selector_push(plug));
         picture("sounds");
+        assert(screen->selector_push(plug) && picture() == gate);
         assert(screen->selector_push(plug));
-        // The dial follows a drag without jumping to the initial touch point.
-        page(5);
-        double start = value(detune);
-        tap(65, 76);
-        assert(value(detune) == start);
-        assert(screen->touch(plug, SIXTEEN_TOUCH_DOWN, 65, 123));
-        assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, 68, 94));
-        assert(screen->touch(plug, SIXTEEN_TOUCH_UP, 68, 94));
-        assert(std::abs(value(detune) - start - 20) < .001);
-        tap(615, 123);
-        assert(value(subWave) == 1);
-        tap(552, 224);
-        assert(value(subWave) == 0);
-        // A finger that drifts during a tap on a stepped dial steps it once; further on it drags, from there.
-        auto drift = [&](int x, int y, std::initializer_list<int> path)
+        tap(740, 25); // There is no guide to the list.
+        tap(640, 25); // BACK
+        assert(picture() == gate);
+        // The host names the preset above the panel and shows the six values below it. The panel repeats neither.
+        for (Id id : {swing, edge, depth})
         {
-            assert(screen->touch(plug, SIXTEEN_TOUCH_DOWN, x, y));
-            for (int dy : path)
-                assert(screen->touch(plug, SIXTEEN_TOUCH_MOVE, x + 3, y + dy));
-            assert(screen->touch(plug, SIXTEEN_TOUCH_UP, x, y));
-        };
+            const float was = value(id);
+            set(id, was > 50 ? 20 : 40);
+            assert(picture() == gate);
+            set(id, was);
+        }
+        page(3);
+        const auto pads = picture();
+        sound(2);
+        assert(picture() == pads);
+        sound(0);
+        // The header holds no control between the logo and XY.
         page(0);
-        for (int y : {200, 224})
-            for (int dy : {-25, -6, 12, 18})
-            {
-                const double was = value(pattern);
-                drift(100, y, {dy / 2, dy, dy / 2});
-                assert(value(pattern) == was + 1);
-                drift(20, y, {dy / 2, dy, dy / 2});
-                assert(value(pattern) == was);
-            }
-        const double stood = value(pattern);
-        drift(100, 224, {-10, -26, -45}); // 20 pixels past the drift: two more
-        assert(value(pattern) == stood + 3);
-        drift(20, 200, {10, 26, 45});
-        assert(value(pattern) == stood);
+        for (int x = 4; x < 570; x += 20)
+            tap(x, 25);
+        assert(picture() == gate);
+        gestures(page);
         // Repeat at half size, including the column boundaries and last preset.
         screen->on_close(plug);
         screen->on_open(plug, 390, 142);
         tap(178, 132);
-        tap(260, 55);
+        tap(292, 104);
         assert(value(subWave) == 2);
-        tap(315, 17);
+        assert(screen->selector_push(plug));
         tap(389, 141);
         assert(value(detune) == 72 && value(spread) == 98);
         screen->on_close(plug);
         screen->on_open(plug, 780, 285);
+        // Three rows of sounds leave one line of pixels over. It belongs to the last row.
+        for (int i = 0; i < 4; ++i)
+        {
+            assert(screen->selector_push(plug));
+            tap(97 + i * 195, 284);
+            Patch chosen, now;
+            for (int k = 0; k < int(paramCount); ++k)
+                chosen[k] = now[k] = value(Id(k));
+            presetValuesOf(presetTable[8 + i], chosen.data());
+            assert(chosen == now);
+            for (int k = 0; k < i; ++k)
+            {
+                presetValuesOf(presetTable[8 + k], chosen.data());
+                assert(chosen != now);
+            }
+        }
+        // Every edit repaints its pictures and nothing else goes stale.
+        for (int i : {2, 5, 6, 7, 8, 9, 10, 11})
+        {
+            sound(1);
+            page(i);
+            auto shown = picture();
+            for (int k = 0; k < 6; ++k)
+            {
+                const Id id = control(i, k, 0);
+                const auto& a = paramTable[id];
+                for (float v : {a.min, a.max, std::round((a.min + a.max) / 2), a.def})
+                    if (value(id) != v)
+                    {
+                        set(id, v);
+                        update(shown, SIXTEEN_SCREEN_MAX_DIRTY);
+                        tap(740, 25);
+                        picture();
+                        tap(740, 25);
+                        assert(shown == picture());
+                    }
+            }
+        }
+        // ECHO draws the reverb with the size and decay that belong to SPACE.
+        page(10);
+        auto echoes = picture();
+        for (Id id : {size, tail})
+            for (float v : {paramTable[id].min, paramTable[id].max})
+            {
+                set(id, v);
+                update(echoes, SIXTEEN_SCREEN_MAX_DIRTY);
+                page(4);
+                picture();
+                page(10);
+                assert(echoes == picture());
+            }
+        sound(0);
+        // Several settings may move between two frames, by automation or by a bead that holds a pair.
+        unsigned dice = 1;
+        auto roll = [&](int n) { return int((dice = dice * 1103515245u + 12345u) >> 16) % n; };
+        for (int i : {2, 5, 6, 7, 8, 9, 10, 11})
+        {
+            const int column = roll(6);
+            page(i);
+            auto shown = picture();
+            for (int n = 0; n < 12; ++n)
+            {
+                for (int k : {(column + n) % 6, roll(6), roll(6)})
+                {
+                    const auto& a = paramTable[control(i, k, 0)];
+                    set(Id(a.id), a.min + (a.max - a.min) * roll(101) / 100.);
+                }
+                update(shown, SIXTEEN_SCREEN_MAX_DIRTY);
+                page(4);
+                picture();
+                page(i);
+                assert(shown == picture());
+            }
+            sound(0);
+        }
+        // The arp's light crosses into the next sixteen steps.
+        sound(1);
+        page(2);
+        event(CLAP_EVENT_NOTE_ON, 60, 5);
+        play(1200);
+        auto rolling = picture();
+        for (int i = 0; i < 20; ++i)
+        {
+            play(5200);
+            update(rolling, SIXTEEN_SCREEN_MAX_DIRTY);
+        }
+        page(5);
+        picture();
+        page(2);
+        assert(rolling == picture("arp-playing"));
+        event(CLAP_EVENT_NOTE_CHOKE, -1, -1);
+        play(64);
+        // The steps show the chord the arp plays: the newest pad's, without a bass at 0, held or released.
+        sound(1);
+        const float chords[] = {float(value(bank)), float(value(voicing)), float(value(bass))};
+        set(bank, 0);
+        set(voicing, 0);
+        page(2);
+        auto held = [&](std::initializer_list<int> pads, float low)
+        {
+            set(bass, low);
+            for (int k : pads)
+                event(CLAP_EVENT_NOTE_ON, 59 + k, k);
+            play(64);
+            auto shown = picture();
+            event(CLAP_EVENT_NOTE_OFF, -1, -1);
+            play(64);
+            assert(shown == picture());
+            shown.erase(shown.begin(), shown.begin() + 53 * 790); // The lamps in the header count voices.
+            return shown;
+        };
+        assert(held({1}, 100) != held({12}, 100)); // five notes and six
+        assert(held({1, 12}, 100) == held({12}, 100) && held({12, 1}, 100) == held({1}, 100));
+        assert(held({12}, 0) != held({12}, 100));
+        assert(held({12}, 0) == held({1}, 100)); // five without the bass
+        // A sound leaves the chords alone, and the audio references play them.
+        set(bank, chords[0]);
+        set(voicing, chords[1]);
+        set(bass, chords[2]);
+        sound(0);
         // Compare incremental playback redraws with a freshly painted page.
         for (int i : {0, 1, 2, 3})
         {
@@ -401,10 +700,8 @@ struct Host
             play(64);
         }
         sound(0);
-        tap(754, 34);
-        assert(value(arp) == 3);
-        tap(508, 34);
-        assert(value(arp) == 0);
+        assert(screen->selector_turn(plug, 1) && value(arp) == 3);
+        assert(screen->selector_turn(plug, -1) && value(arp) == 0);
         page(0);
         tap(390, 125);
         assert(value(pattern) == 0);
@@ -414,9 +711,16 @@ struct Host
         {
             int x = (i < 8 ? 25 : 461) + (i % 8) * 42;
             auto id = Id(step0 + i);
-            tap(x, 117);
-            assert(value(id) == 2);
-            tap(x, 171);
+            for (int y : {51, 105, 106, 149, 150, 193})
+            {
+                tap(x, y);
+                assert(value(id) == (y < 106 ? 3 : y < 150 ? 2 : 1));
+            }
+            tap(x, 194);
+            assert(value(id) == 0);
+            tap(x, 242);
+            assert(value(id) == 3);
+            tap(x, 219);
             assert(value(id) == 0);
         }
         sound(0);
@@ -427,21 +731,21 @@ struct Host
         update(retained, SIXTEEN_SCREEN_MAX_DIRTY, true);
         set(detune, 36);
         update(retained, 1, true);
-        tap(320, 35);
+        tap(740, 25);
         update(retained, 1);
         page(4);
         update(retained, SIXTEEN_SCREEN_MAX_DIRTY);
-        tap(320, 35);
+        tap(740, 25);
         update(retained, 1);
-        tap(625, 35);
+        assert(screen->selector_push(plug));
         update(retained, 1);
-        tap(625, 35);
+        assert(screen->selector_push(plug));
         page(0);
         sound(0);
         update(retained, 1);
         puts("PASSED retained surface, partial rectangles, single-region fallback and full refresh");
-        puts("PASSED twelve pages, selector, scaled touches, dial gestures, both gate banks and playback redraws");
-        tap(29, 169);
+        puts("PASSED twelve pages, selector, scaled touches, picture gestures, both gate banks and playback redraws");
+        tap(29, 217);
         play(64);
         assert(value(pattern) == 8 && value(step0) == 0 && changed >= 2);
         tap(226, 265);
@@ -568,9 +872,9 @@ struct Host
         const bool xy = scene == "xy" || scene == "xyarp" || scene == "xytone";
         if (xy || xyHit)
         {
-            tap(396, 34);
+            tap(640, 25);
             if (scene == "xyarp" || scene == "xytone")
-                tap(60, scene == "xyarp" ? 152 : 205);
+                tap(60, scene == "xyarp" ? 137 : 195);
         }
         bool split = scene == "split";
         if (scene == "pad")
@@ -1140,14 +1444,14 @@ static void xyTest(const char* path)
     Host touch(path), manual(path);
     touch.screen->on_open(touch.plug, 780, 285);
     touch.sound(0);
-    touch.tap(396, 34);
+    touch.tap(640, 25);
     touch.picture("xy");
-    touch.tap(320, 34);
+    touch.tap(740, 25);
     touch.picture("guide-xy");
     touch.tap(342, 218);
-    touch.tap(59, 154);
+    touch.tap(59, 137);
     touch.picture("xy-arp");
-    touch.tap(59, 207);
+    touch.tap(59, 195);
     touch.picture("xy-tone");
     touch.tap(59, 260);
     touch.picture("xy-hold");
@@ -1168,16 +1472,16 @@ static void xyTest(const char* path)
             h->event(CLAP_EVENT_NOTE_ON, 60);
         }
         compare(2000);
-        touch.tap(60, 98 + mode * 53);
+        touch.tap(60, 79 + mode * 58);
         if (mode == 1)
             touch.tap(60, 260);
         auto image = touch.picture();
         const int rates[] = {8, 5, 3, 2, 1, 0};
         for (int i = 0; i < 6; ++i)
         {
-            int x = 175 + i * 110, y = 243 - i * 34;
+            int x = 175 + i * 110, y = 243 - i * 38;
             gesture(i ? 1 : 0, x, y);
-            float up = float(243 - y) / 171;
+            float up = float(243 - y) / 193;
             if (mode != 2)
             {
                 manual.set(arp, 3);
@@ -1211,7 +1515,7 @@ static void xyTest(const char* path)
         compare(15000);
         assert(!touch.changed);
     }
-    touch.tap(396, 34);
+    touch.tap(640, 25);
     touch.screen->on_close(touch.plug);
     puts("PASSED XY rate lanes, detune, cutoff, arp length, hysteresis, release, Hold and automation restore");
 }

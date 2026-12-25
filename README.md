@@ -2,7 +2,7 @@
 
 Mist is an eight-voice Super Saw synth for DriftOS on the SP-16. Play sixteen chord pads through a tempo-synced trance gate and arpeggiator, then sweep the arp and filter together on the touchscreen.
 
-![Mist showing Blue Hour and the sixteen steps of the Rush trance gate](docs/gate.png)
+![Mist's GATE page with the sixteen steps of Blue Hour's Rush pattern](docs/gate.png)
 
 Version **0.6.6** keeps the plug-in ID `com.hdslave.riptide` and the saved project format of its first release. Mist can sit alongside Reverie.
 
@@ -14,7 +14,7 @@ Up to version 0.6.5 the file was called `Plugins/Riptide.clap`. Delete that file
 
 Choose **hdslave Mist** on a PLUGIN track. The synth opens on **Blue Hour**. Set the project to 138 BPM and play **01 → 02 → 04 → 03** in the Dawn set, one bar per pad. Try **Ion Trail** for the same chord changes as a plucked arpeggio. **White Caps** plays the chord in triplet stabs.
 
-Turn the selector or tap an arrow to change sounds. Push it or tap the sound name for all twelve. Switching sounds ends the current notes and keeps the chord and playing settings. An asterisk marks an edited sound. Save the project to keep edits, including a custom gate.
+Turn the SP-16's rotary selector to change sounds, or use the PRESET card DriftOS shows above the panel. Push the selector for all twelve. Switching sounds ends the current notes and keeps the chord and playing settings. Save the project to keep edits, including a custom gate.
 
 ## The original Super Saw
 
@@ -32,7 +32,7 @@ Tap to send two ripples across the glass. Drag and the reflection follows your f
 
 ![Both mode with the X axis on sixteenth notes and Y controlling filter cutoff](docs/xy.png)
 
-Tap **XY** above the arch, hold a hardware chord pad or a MIDI note and drag. The six encoders still edit the sound page you came from. The XY layer sits over those values. Release the screen to hear the underlying settings again, including edits made while playing. Use **?** for the quick guide.
+Tap **XY** at the top right, hold a hardware chord pad or a MIDI note and drag. The six encoders still edit the sound page you came from. The XY layer sits over those values. Release the screen to hear the underlying settings again, including edits made while playing. Use **?** for the quick guide.
 
 | Mode | Left to right | Bottom to top |
 | --- | --- | --- |
@@ -46,27 +46,35 @@ Tap **Hold** before a sweep to keep the last point while you change chords. Tap 
 
 Try Blue Hour. Hold a Dawn chord, start in the bottom left of Both and sweep up to 1/16. Move to 1/32 for a short roll and lift to bring back the whole chord.
 
-Mist Current is the instrument’s custom typeface. Barlow stays in the longer guide text. The pool and readout reflections are baked into the panel. The build uses the finished font in `assets/` and the drawing source is in `tools/lettering.py`.
+Mist Current is the instrument’s custom typeface. Barlow stays in the longer guide text. The pool and its reflections are baked into the panel. The build uses the finished font in `assets/` and the drawing source is in `tools/lettering.py`.
 
-Tap **?** beside the tempo for a short guide to the current page. Switch tabs to read the other guides. Tap the guide or **?** to return to the controls. The tap that closes a guide leaves the settings underneath untouched.
+Tap **?** in the top right corner for a short guide to the current page. Switch tabs to read the other guides. Tap the guide or **?** to return to the controls. The tap that closes a guide leaves the settings underneath untouched.
 
-The tempo and eight voice indicators sit beside the Mist logo. The sound selector sits to the right of the archway. On GATE and PULSE, steps 1–8 sit on the left and 9–16 on the right. A drag can cross the pool between the banks without writing extra steps. Pink follows the playhead. Each stack shows the step level and its horizontal width shows the gate time. A turquoise key is open and a dark key is closed. On PADS and PLAY, a held pad turns turquoise and its pink light comes on.
+Eight voice lights sit beside the Mist logo. DriftOS shows the tempo and the sound's name above the panel, and each knob's name and value below it, so Mist leaves them all out and gives the room to the controls. On GATE and PULSE, steps 1–8 sit on the left and 9–16 on the right. A drag can cross the pool between the banks without writing extra steps. Pink follows the playhead. Each stack shows the step level and its horizontal width shows the gate time. A turquoise key is open and a dark key is closed. On PADS and PLAY, a held pad turns turquoise and its pink light comes on.
 
-Tap a bottom tab to assign six controls to the six encoders, from left to right. On a rotary control, drag up to increase the value and down to decrease it. Continuous controls start at their current value when touched. Drag the value underneath the same way. A thin line under the value shows its position in the control’s range. For controls that go above and below zero, the line starts in the middle. Chevrons mark choices and whole steps. Tap the left or right half of the dial or readout to step back or forward. A finger that drifts up to 25 pixels still counts as a tap.
+![Mist's FILTER page with the response curve, the envelope's sweep and the filter types](docs/filter.png)
 
-Tap the sound name to browse the bank. A strip of miniature bars previews the stored rhythm and its division. For sounds with the gate depth at zero, the browser shows the arpeggiator mode and rate or the amp attack time.
+Tap a bottom tab to assign six controls to the six encoders, from left to right. On ARP and from SAW to SPACE the panel draws what those six controls do to the sound. Each picture stands above the encoders that shape it, so the names DriftOS shows underneath are its labels.
+
+- **Keys** pick a choice with one tap: the arp pattern, note rates, wave shapes and filter types. They run in the order the encoder turns.
+- **Pictures** follow a drag from where the finger lands, and nothing moves in the first eight pixels. Up or right raises the value, except that an attack grows to the left, away from its peak. Beads mark the points that move: a pair of controls on one bead takes one direction each, such as detune sideways and mix upwards. An LFO amount or envelope that runs both ways stops at zero as it crosses the middle.
+- **Arrows** mark the two controls that move in steps, Octaves and echo Time. Tap the left or right half to step, or keep dragging. A finger that drifts up to 25 pixels still counts as a tap.
+
+GATE, PULSE, PADS and PLAY use their room for the steps and the pads: turn the encoders for the rest, or drag a value in the strip DriftOS shows below.
+
+Push the selector to browse the bank and tap a sound to load it. Tap **BACK** or push the selector again to leave. A strip of miniature bars previews the stored rhythm and its division. For sounds with the gate depth at zero, the browser shows the arpeggiator mode and rate or the amp attack time.
 
 | Page | Try this |
 | --- | --- |
 | GATE | Hold a chord. Pick one of eight rhythms, then tap the numbered switches to mute or open individual steps. Touch the lower, middle or upper band of a column for three different levels. Slide across to draw. The first edit copies the current pattern into Custom. Width sets the open time. Smooth rounds the edges. Depth at zero bypasses the rhythmic cuts. |
 | PULSE | Shorten the sequence to 1–16 steps or rotate it. Route the gate to amplitude, cutoff or both. Bounce alternates left and right. Pump ducks each quarter note and Recovery sets how quickly the sound returns. For a completely steady pad also turn Pump and Bounce down. |
-| ARP | Up, Down, Up Down, Outside In, Random, Octave pairs or repeated Chords. Set the range to 1–3 octaves. Length, Swing and Accent are independent of the gate. A new pad takes over the pattern. Release it and the last held pad returns. |
+| ARP | Up, Down, Up Down, Outside In, Random, Octave pairs or repeated Chords. The picture shows the next sixteen steps as they will play, and pink marks the current one. Random steps have a color of their own, because any note may come. Set the range to 1–3 octaves. Length, Swing and Accent are independent of the gate. A new pad takes over the pattern. Release it and the last held pad returns. |
 | PADS | Pick Original, Factory or Mood, then a progression or set. Choose the key or Mood transposition, voicing and octave. Keys switches to chromatic notes for playing melodies or your own chords. |
 | PLAY | Set strum time, timing and velocity variation, bass level, velocity response, chord glide and latch. Use overlapping notes for glide. Set Bass to zero to omit the lowest bass voice. Latch holds one selection until the next strike or a stop. |
-| SAW | Detune spreads the six side oscillators. Mix brings them forward against the centre. Stereo opens the field. Blend in a lower saw, square or triangle. Volume sets the output. |
-| FILTER and ENV | Choose a 12 or 24 dB/octave low-pass, band-pass or high-pass filter. Try a short positive filter envelope for plucks or a slow sweep for pads. ENV has amp ADSR and filter attack and decay. |
-| LFO 1 and LFO 2 | Each has a synced triangle, saw, square or sample-and-hold. Route to pitch, cutoff, level and pan. The modulation wheel adds vibrato depth to LFO 2. |
-| ECHO and SPACE | Set chorus speed and ping-pong delay time in beat divisions. Try a dotted eighth against sixteenth-note chords. SPACE controls synced phaser speed and feedback plus reverb size, decay and shimmer. |
+| SAW | Each light is one saw: its place is its detuning and its height its level. Detune spreads the six side oscillators. Mix brings them forward against the centre. Stereo opens the field. Blend in a lower saw, square or triangle. Volume sets the output. |
+| FILTER and ENV | Choose a 12 or 24 dB/octave low-pass, band-pass or high-pass filter. Drag its response curve sideways for cutoff and up for resonance. The pink arrow is the envelope's sweep. Try a short positive filter envelope for plucks or a slow sweep for pads. ENV has amp ADSR and filter attack and decay. |
+| LFO 1 and LFO 2 | Each has a synced triangle, saw, square or sample-and-hold. Drag the beads to route it to pitch, cutoff, level and pan. The pictures show two cycles, or eight values of the sample-and-hold. A flat line is off, and a drag past the middle turns the wave over. The modulation wheel adds vibrato depth to LFO 2. |
+| ECHO and SPACE | Set chorus speed and ping-pong delay time in beat divisions. Repeats above the line play on the left, those below on the right, with a mark on every beat. Try a dotted eighth against sixteenth-note chords. SPACE controls synced phaser speed and feedback plus reverb size, decay and shimmer. |
 
 D means dotted and T means triplet. Gate and arp use the host's beat position while playing. When stopped the first pad starts a local clock at the supplied tempo, defaulting to 138 BPM without host tempo. The delay glides on tempo changes and its ring holds up to 3.2 seconds. Gate and pump precede the effects so echoes and reverb trail across closed steps.
 
@@ -106,7 +114,7 @@ Keep the 0.1.0 sound when optimizing. The 0.4.0 plug-in is the comparison binary
 
 ## SP-16 performance
 
-The panel shares its compiled artwork across instances. The main thread reuses the existing panel buffer during playback. The artwork in `assets/` includes the original generated pool, Mist lettering and gel dial. The build embeds those assets at panel resolution and precomputes the gel keys, readouts and gate channels. When the playhead moves, only the previous and current columns need repainting. DriftOS receives just the changed regions at the native size. A full redraw remains available after a resize or lost surface. The audio callback handles no artwork.
+The panel shares its compiled artwork across instances. The main thread reuses the existing panel buffer during playback. The artwork in `assets/` includes the original generated pool, Mist lettering and gel. The build embeds those assets at panel resolution and precomputes the gel keys, the gate channels and the glass behind the pictures. An edit repaints only the pictures it changes. When the playhead moves, only the previous and current columns need repainting. DriftOS receives just the changed regions at the native size. A full redraw remains available after a resize or lost surface. The audio callback handles no artwork.
 
 The touch effect runs on the UI thread. The most recent touch position replaces earlier samples between frames. Movement accumulates until it reaches three panel pixels to reject jitter. Up to six positions describe the curved wake, with intermediate points on fast strokes. Only the tip uses a complete precomputed wave with one-pixel refraction. The sides are drawn as thin antialiased lines. Each frame reads the clean panel and restores the previous footprint, including any live edits. The host clock controls the fade and skips missed phases under load. The wake allocates no memory while drawing and stops requesting frames when it settles.
 
@@ -161,6 +169,24 @@ The following sweeps move the touch point every 23 callbacks. Each row covers 48
 | Tone | 82,899 | 80,640 | 90,314 | 88,056 |
 
 The ARMv7 binaries have SHA-256 `cac7e65068606ec1b871e316f10cd731f6a1b4cf012e1ab112740ee4849833d7` for 0.6.3 and `3170b84fcdae9396d91fefb38af38c144a62bebbdc8bb836f60b2d545a9a1652` for 0.6.4. These software measurements leave physical SP-16 timing and audible crackling unverified.
+
+### Display cost of the taller panel
+
+The controls now fill 193 rows instead of 118 and the dials are pictures. Median redraw times, timed natively on an M4 Max against 0.6.6:
+
+| Display activity | 0.6.6 | Now | Pixels now |
+| --- | ---: | ---: | ---: |
+| Gate step | 3.1 µs | 5–8 µs | 16,193 |
+| Held chord change | 9.1 µs | 15 µs | 16,724 |
+| Arp step | 0.2 µs | 7 µs | 18,963 |
+| Page change | 45 µs | 101 µs | 156,650 |
+| Volume or pan edit | 9 µs | 8–9 µs | 24,310 |
+| Release edit | 10 µs | 14 µs | 24,310 |
+| Detune edit | 9 µs | 26 µs | 48,620 |
+| Cutoff edit | 9 µs | 49 µs | 72,930 |
+| Resonance edit, the slowest | 9 µs | 58 µs | 72,930 |
+
+Envelope, arp and key edits repaint only what moves: a stretch of the envelope, the notes or the two keys that trade their light. All of it runs on the UI thread, and only when something on the page changes. The tables below predate this layout. Neither they nor these times were measured on an SP-16.
 
 ### Gesture cost in 0.6.3
 

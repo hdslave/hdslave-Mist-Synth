@@ -8,7 +8,7 @@ with (root/'build/type.h').open('w') as f:
  print('#pragma once\n#include <cstdint>\nnamespace mist::type {',file=f)
  print('struct Glyph {int start,width;};',file=f)
  data=bytearray()
- for name,size in [('font',s) for s in (12,14,16,18,21,24)] + [('body',s) for s in (16,18,21)]:
+ for name,size in [('font',s) for s in (12,14,16,18,21,24,28)] + [('body',s) for s in (16,18,21)]:
   file = 'Barlow-SemiBold.ttf' if name=='body' else 'MistCurrent-Regular.ttf'
   font=ImageFont.truetype(str(root/'assets'/file),size)
   print(f'constexpr Glyph {name}{size}[]={{',file=f)

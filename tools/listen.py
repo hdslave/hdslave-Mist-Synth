@@ -45,20 +45,17 @@ nav{gap:3px}button{font:inherit;color:inherit;cursor:pointer;background:#17123e;
 button:hover{background:#3e337b}button:focus-visible{outline:3px solid #ff995c;outline-offset:1px}
 button[aria-pressed=true]{background:#2d2172;border-color:#89e6ff}
 #panels{position:relative;touch-action:none;user-select:none;box-shadow:0 0 0 2px #6861b8,0 0 32px #7354f440;margin-top:10px}
-#xy{position:absolute;top:0;left:44.62%;width:12.3%;height:25.263%}
-#modes{position:absolute;left:0;top:25.263%;width:15.385%;bottom:0;display:grid;grid-template-rows:repeat(4,1fr)}
+#xy{position:absolute;top:0;left:73.333%;width:17.436%;height:17.544%}
+#modes{position:absolute;left:0;top:17.544%;width:15.385%;bottom:0;display:grid;grid-template-rows:repeat(4,1fr)}
 #water,#marker{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #panels img{pointer-events:none;width:100%;vertical-align:top}
 #panels button{background:transparent;border:none;border-radius:0;padding:0}
 #panels button:is(:hover,:focus-visible){box-shadow:inset 0 0 0 2px #94eaff,inset 0 0 25px #8fbaff44;outline:none}
 [hidden]{display:none!important}
 #tabs,#bank{position:absolute;inset:auto 0 0;display:grid;grid-template-columns:repeat(12,1fr);gap:0;height:14.39%}
-#bank{height:74.737%;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,1fr)}
-#help{position:absolute;top:0;left:38.1%;width:5.9%;height:25.263%}
-#dismiss{position:absolute;top:25.263%;width:100%;height:60.35%;left:0}
-#back,#forward{position:absolute;top:0;height:25.263%;width:6.154%}
-#back{left:62.051%}#forward{right:0}
-#preset{position:absolute;top:0;left:68.205%;width:25.641%;height:25.263%}
+#bank{height:82.456%;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,1fr)}
+#help{position:absolute;top:0;left:90.769%;width:9.231%;height:17.544%}
+#dismiss{position:absolute;top:17.544%;width:100%;height:68.070%;left:0}
 select{min-width:125px;color:#c0faff;background:#100d37;border:1px solid #7064aa;font:inherit;border-radius:4px;padding:5px 10px}
 label{color:#b6c6df;font-size:14px}
 .transport{margin:16px 0;background:#090827;padding:9px 14px;border-radius:7px;border:1px solid #463d89}
@@ -74,12 +71,9 @@ footer{margin-top:16px;font-size:13px}footer p{font-size:13px}
 <div class="bar"><p>Drag through the water, explore the tabs or tap ? for tips.</p>
 <label>View &nbsp; <select id="view" onchange="showPanel(Number(this.value))">@OPTIONS@</select></label></div>
 <div id="panels">@IMAGES@
-<button id="xy" aria-label="Toggle XY performance" onclick="tips=false;showPanel(view.value==='13'?last:13)"></button>
+<button id="xy" aria-label="Toggle XY performance" onclick="tips=false;showPanel(view.value==='13'||view.value==='12'?last:13)"></button>
 <button id="help" aria-label="Toggle playing tips" onclick="guide(!tips)"></button>
 <button id="dismiss" aria-label="Close playing tips" onclick="guide(false)" hidden></button>
-<button id="back" aria-label="Previous demo" onclick="selectTrack((current+11)%12,true)"></button>
-<button id="forward" aria-label="Next demo" onclick="selectTrack((current+1)%12,true)"></button>
-<button id="preset" aria-label="Toggle sound browser" onclick="showPanel(view.value==='12'?last:12)"></button>
 <nav id="tabs" aria-label="Panel pages">@TABS@</nav>
 <nav id="bank" aria-label="Play a preset" hidden>@BANK@</nav>
 <nav id="modes" aria-label="XY modes" hidden><button aria-label="Both" onclick="selectPad(0)"></button><button aria-label="Arp" onclick="selectPad(1)"></button><button aria-label="Tone" onclick="selectPad(2)"></button><button aria-label="Hold" onclick="keepPad()"></button></nav>
@@ -102,7 +96,6 @@ function showPanel(i){
  if(i<12)last=i;
  if(i===12)tips=false;
  if(i!==13){point=null;keep=false;dragId=null}
- document.getElementById('xy').hidden=i===12;
  document.getElementById('xyNote').hidden=i!==13;
  document.getElementById('help').hidden=i===12;
  document.getElementById('help').setAttribute('aria-expanded', String(tips));
@@ -266,9 +259,9 @@ function drawPad(){
  document.getElementById('modes').hidden=!shown;
  document.querySelectorAll('#modes button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===3?keep:i===padMode)));
  if(!shown)return;
- if(keep&&pictures[28].naturalWidth)marker.drawImage(pictures[28],0,231,120,54,0,231,120,54);
+ if(keep&&pictures[28].naturalWidth)marker.drawImage(pictures[28],0,224,120,61,0,224,120,61);
  if(!point)return;
- const {x,y,lane}=point,up=(243-y)/171;
+ const {x,y,lane}=point,up=(243-y)/193;
  const text=(x,w,txt,color,size=21)=>{
   marker.fillStyle='#090627';marker.fillRect(x-w/2,249,w,31);
   marker.font=size+'px Current, sans-serif';marker.textAlign='center';marker.fillStyle=color;
@@ -277,7 +270,7 @@ function drawPad(){
  text(318,92,padMode===2?Math.round(100*(x-120)/659)+'%':['1/4','1/8','1/8T','1/16','1/16T','1/32'][lane],'#76fff0');
  text(450,150,keep?'HELD':'LIVE','#76fff0',16);
  text(730,92,Math.round(padMode===1?8+92*up:18+82*up)+'%','#ff7ddd');
- const u=Math.max(134,Math.min(765,x)),v=Math.max(86,Math.min(229,y));
+ const u=Math.max(134,Math.min(765,x)),v=Math.max(64,Math.min(229,y));
  marker.fillStyle='#76fff0';marker.fillRect(u-14,v,29,1);
  marker.fillStyle='#ff7ddd';marker.fillRect(u,v-14,1,29);
  marker.drawImage(pearl,u-9,v-9,19,19);
@@ -285,7 +278,7 @@ function drawPad(){
 }
 const pearl=new Image();pearl.src='@PEARL@';
 function padMove(e,down){
- const pos=position(e),x=Math.max(120,pos.x),y=Math.min(243,Math.max(72,pos.y));
+ const pos=position(e),x=Math.max(120,pos.x),y=Math.min(243,Math.max(50,pos.y));
  let lane=Math.floor((x-120)/110);
  if(!down&&point&&x>=113+110*point.lane&&x<237+110*point.lane)lane=point.lane;
  point={x,y,lane};drawPad();
@@ -293,7 +286,7 @@ function padMove(e,down){
 panel.addEventListener('pointerdown',e=>{
  if(!e.isPrimary||e.button!==0||view.value!=='13'||tips)return;
  const {x,y}=position(e);
- if(x<120||y<72||y>=244)return;
+ if(x<120||y<50||y>=244)return;
  dragId=e.pointerId;
  panel.setPointerCapture(dragId);
  padMove(e,true);
