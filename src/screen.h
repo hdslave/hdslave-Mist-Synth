@@ -12,7 +12,7 @@ struct Screen
     static constexpr int header = 50, tabs = 244;
     static constexpr int body = tabs - header - 1;
     static constexpr int padRow = body / 2;
-    static constexpr int soundRow = (285 - header) / 3;
+    static constexpr int toneRow = (285 - header) / 3;
     // A gate step: three level slots, one above the other, over its numbered key. Offsets from the header.
     static constexpr int slotTop = 16, slotPitch = 44, keyTop = 144;
     static constexpr int pitch = 42;
@@ -51,7 +51,7 @@ struct Screen
         float across = 150, up = 150; // pixels for the whole range, 0 where that direction does nothing
     };
     static Pull pull(int page, int x, int y, int selectedBank);
-    int page = 0, preset = 0, drag = -1, second = -1, prevX = -1, prevY = -1;
+    int page = 0, toneIndex = 0, drag = -1, second = -1, prevX = -1, prevY = -1;
     float dragValue = 0, across = 0, up = 0, spots[2]{};
     bool pulled = false; // a drag has left the reach of a tap
     bool list = false, help = false;
@@ -101,7 +101,7 @@ struct Screen
     Patch painted{};
     XY lastXY{};
     std::array<uint32_t, 29 * 29> underCursor{};
-    int lastView = -2, lastPreset = -1, lastNotes = 0, lastLamps = -1, lastStep = -1, lastCursor = -1;
+    int lastView = -2, lastTone = -1, lastNotes = 0, lastLamps = -1, lastStep = -1, lastCursor = -1;
     uint32_t lastPads = 0;
 };
 } // namespace mist

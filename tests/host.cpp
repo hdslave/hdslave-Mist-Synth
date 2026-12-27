@@ -36,6 +36,8 @@ struct Host
     clap_output_events out{};
     int changed = 0;
     static inline int marks = 0; // How often the plug-in called the project edited.
+    static inline int rescans = 0;
+    static inline int presets = 0; // How often it reported a preset as loaded.
     int64_t now = 0;
     double tempo = 138;
     std::vector<float> l, r;
@@ -55,7 +57,21 @@ struct Host
         host.get_extension = [](const clap_host*, const char* id) -> const void*
         {
             static const clap_host_state edits{[](const clap_host*) { ++marks; }};
-            return std::strcmp(id, CLAP_EXT_STATE) ? nullptr : &edits;
+            static const clap_host_preset_load named{
+                [](const clap_host*, uint32_t, const char*, const char*, int32_t, const char*) {},
+                [](const clap_host*, uint32_t, const char*, const char*) { ++presets; }};
+            static const clap_host_params params{
+                [](const clap_host*, clap_param_rescan_flags flags)
+                {
+                    assert(flags == CLAP_PARAM_RESCAN_VALUES);
+                    ++rescans;
+                },
+                nullptr, nullptr};
+            if (!std::strcmp(id, CLAP_EXT_STATE))
+                return &edits;
+            if (!std::strcmp(id, CLAP_EXT_PRESET_LOAD))
+                return &named;
+            return !std::strcmp(id, CLAP_EXT_PARAMS) ? &params : nullptr;
         };
         plug = factory->create_plugin(factory, &host, "com.hdslave.riptide");
         assert(plug && plug->init(plug));
@@ -568,11 +584,11 @@ struct Host
             Patch chosen, now;
             for (int k = 0; k < int(paramCount); ++k)
                 chosen[k] = now[k] = value(Id(k));
-            presetValuesOf(presetTable[8 + i], chosen.data());
+            toneOf(presetTable[8 + i], chosen.data());
             assert(chosen == now);
             for (int k = 0; k < i; ++k)
             {
-                presetValuesOf(presetTable[8 + k], chosen.data());
+                toneOf(presetTable[8 + k], chosen.data());
                 assert(chosen != now);
             }
         }
@@ -700,8 +716,8 @@ struct Host
             play(64);
         }
         sound(0);
-        assert(screen->selector_turn(plug, 1) && value(arp) == 3);
-        assert(screen->selector_turn(plug, -1) && value(arp) == 0);
+        assert(screen->selector_turn(plug, 1) && value(cutoff) == 44);
+        assert(screen->selector_turn(plug, -1) && value(cutoff) == 73);
         page(0);
         tap(390, 125);
         assert(value(pattern) == 0);
@@ -763,29 +779,99 @@ struct Host
                         {
                             auto* p = static_cast<const uint8_t*>(data);
                             auto& v = *static_cast<std::vector<uint8_t>*>(o->ctx);
+                            size = std::min<uint64_t>(3, size);
                             v.insert(v.end(), p, p + size);
                             return size;
                         }};
         assert(state->save(plug, &os));
         return bytes;
     }
-    void roundTrip()
+    // The selector and the sound list swap the tone alone, and the host hears of an edit. A preset from the host brings
+    // its gate, pulse and arp along and is reported as one.
+    void tones()
     {
-        std::vector<uint8_t> bytes;
-        clap_ostream os{&bytes, [](const clap_ostream* o, const void* data, uint64_t size) -> int64_t
-                        {
-                            auto* p = static_cast<const uint8_t*>(data);
-                            auto& v = *static_cast<std::vector<uint8_t>*>(o->ctx);
-                            size = std::min<uint64_t>(3, size);
-                            v.insert(v.end(), p, p + size);
-                            return size;
-                        }};
-        assert(state->save(plug, &os));
+        auto all = [&]
+        {
+            Patch v;
+            for (int i = 0; i < int(paramCount); ++i)
+                v[i] = value(Id(i));
+            return v;
+        };
+        screen->on_open(plug, 780, 285);
+        sound(0);
+        // Selecting the active tone should just dismiss the list, leaving the project clean.
+        const int initialMarks = marks, initialScans = rescans, initialLoads = presets;
+        assert(screen->selector_push(plug));
+        tap(97, 90);
+        assert(marks == initialMarks && rescans == initialScans && presets == initialLoads);
+        // The highlight represents the actual tone, including after a host edit while the list is open.
+        assert(screen->selector_push(plug));
+        auto lit = picture();
+        auto shown = lit;
+        set(cutoff, 51);
+        update(shown, SIXTEEN_SCREEN_MAX_DIRTY);
+        assert(shown != lit);
+        set(cutoff, 73);
+        update(shown, SIXTEEN_SCREEN_MAX_DIRTY);
+        assert(shown == lit);
+        assert(screen->selector_push(plug));
+        // A step entered just before a turn still reaches the host on its next block.
+        tap(30, 265);
+        tap(29, 217);
+        const int events = changed;
+        assert(screen->selector_turn(plug, 1));
+        play(64);
+        assert(value(pattern) == 8 && value(step0) == 0 && changed >= events + 2);
+        sound(0);
+        for (int i = 0; i < int(paramCount); ++i) // Every setting outside the tone away from its default.
+            if (i < int(detune) || i > int(shimmer))
+                set(Id(i), paramTable[i].def == paramTable[i].max ? paramTable[i].min : paramTable[i].max);
+        const Patch setup = all();
+        for (int i = 1; i <= presetCount; ++i)
+        {
+            const int index = i % presetCount, edits = marks, named = presets, scans = rescans;
+            if (i % 2)
+                assert(screen->selector_turn(plug, 1));
+            else
+            {
+                assert(screen->selector_push(plug));
+                tap(97 + index % 4 * 195, 90 + index / 4 * 78);
+            }
+            Patch expected = setup, factory{};
+            presetValuesOf(presetTable[index], factory.data());
+            std::copy(factory.begin() + detune, factory.begin() + shimmer + 1, expected.begin() + detune);
+            assert(all() == expected && marks == edits + 1 && rescans == scans + 1 && presets == named);
+        }
+        // A project opens on its tone, whatever its pads and gate, so the selector goes on from there.
+        assert(screen->selector_turn(plug, 4));
+        const auto stored = saved();
+        sound(0);
+        assert(restore(stored));
+        assert(screen->selector_turn(plug, 1));
+        Patch expected = setup;
+        toneOf(presetTable[5], expected.data());
+        assert(all() == expected);
+        // From a custom tone that no longer matches a tile, begin at the first or last tone.
+        set(cutoff, 51);
+        const auto custom = saved();
+        assert(restore(custom) && screen->selector_turn(plug, 1) && value(cutoff) == 73);
+        assert(restore(custom) && screen->selector_turn(plug, -1) && value(cutoff) == 80);
+        const int named = presets;
         sound(1);
-        assert(value(pattern) == 0);
+        expected = setup;
+        presetValuesOf(presetTable[1], expected.data());
+        assert(all() == expected && value(arp) == 3 && value(depth) == 0 && presets == named + 1);
+        for (int i = 0; i < int(pattern); ++i)
+            set(Id(i), paramTable[i].def);
+        sound(0);
+        screen->on_close(plug);
+        puts("PASSED tones under the same pads, gate and arp, and presets that bring their own");
+    }
+    bool restore(const std::vector<uint8_t>& bytes)
+    {
         struct Reader
         {
-            std::vector<uint8_t>& b;
+            const std::vector<uint8_t>& b;
             size_t i = 0;
         } reader{bytes};
         clap_istream is{&reader, [](const clap_istream* i, void* out, uint64_t n) -> int64_t
@@ -796,11 +882,17 @@ struct Host
                             x.i += n;
                             return n;
                         }};
-        assert(state->load(plug, &is));
+        return state->load(plug, &is);
+    }
+    void roundTrip()
+    {
+        auto bytes = saved();
+        sound(1);
+        assert(value(pattern) == 0);
+        assert(restore(bytes));
         assert(value(pattern) == 8 && value(step0) == 0);
-        reader.i = 0;
         bytes.pop_back();
-        assert(!state->load(plug, &is));
+        assert(!restore(bytes));
         set(bank, 0);
         set(original, 14);
         sound(0);
@@ -1710,6 +1802,7 @@ int main(int argc, char** argv)
     staleTest();
     h.panel();
     h.roundTrip();
+    h.tones();
     xyTest(argv[1]);
 #ifndef __arm__
     harmony();

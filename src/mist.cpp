@@ -194,14 +194,14 @@ Plugin& of(const clap_plugin* p)
 {
     return *static_cast<Plugin*>(p->plugin_data);
 }
-void setAll(Plugin& p, const float* v)
+void applyPatch(Plugin& p, const float* v, unsigned first = 0, unsigned end = paramCount)
 {
     p.clearXY();
     // A finger still on a setting must not pull the new sound back to the old one. On a pad it plays on.
     if (p.screen.drag != -3)
         p.screen.drag = -1;
-    bool remap = p.values[bank] != v[bank];
-    for (unsigned i = 0; i < paramCount; ++i)
+    const bool remap = first == bank && p.values[bank] != v[bank];
+    for (unsigned i = first; i < end; ++i)
     {
         p.values[i] = v[i];
         p.changed[i] = false;
@@ -540,15 +540,15 @@ bool stateLoad(const clap_plugin* plugin, const clap_istream* stream)
         if (index >= 0)
             loaded[index] = clampParam(paramTable[index], pair.value);
     }
-    setAll(p, loaded);
-    p.screen.preset = -1;
+    applyPatch(p, loaded);
+    p.screen.toneIndex = -1;
     for (int i = 0; i < presetCount; ++i)
     {
         Patch v{};
-        presetValuesOf(presetTable[i], v.data());
-        if (std::equal(v.begin() + pattern, v.end(), loaded + pattern))
+        toneOf(presetTable[i], v.data());
+        if (std::equal(v.begin() + toneFirst, v.begin() + toneEnd, loaded + toneFirst))
         {
-            p.screen.preset = i;
+            p.screen.toneIndex = i;
             break;
         }
     }
@@ -569,10 +569,10 @@ bool presetFromLocation(const clap_plugin* plugin, uint32_t kind, const char*, c
             hostPresets->on_error(p.host, kind, nullptr, key, 0, "no such preset");
         return false;
     }
-    auto patch = p.snapshot();
+    Patch patch{};
     presetValuesOf(*preset, patch.data());
-    p.screen.preset = int(preset - presetTable);
-    setAll(p, patch.data());
+    p.screen.toneIndex = int(preset - presetTable);
+    applyPatch(p, patch.data(), pattern);
     if (hostPresets && hostPresets->loaded)
         hostPresets->loaded(p.host, kind, nullptr, key);
     return true;
@@ -880,19 +880,29 @@ uint32_t renderScreen(const void* plugin, const sixteen_screen_surface_t* s, boo
         p.ripple.paint(page, *s);
     return n;
 }
-void choose(Plugin& p, int index)
+// A tone is an edit. Leave the pad and rhythm values and their pending gestures alone.
+void chooseTone(Plugin& p, int index)
 {
     p.screen.list = false;
     p.screen.help = false;
-    presetFromLocation(&p.clap, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, presetTable[index].key);
-    p.mark();
+    p.screen.toneIndex = index;
+    Patch tone{};
+    toneOf(presetTable[index], tone.data());
+    if (!std::equal(tone.begin() + toneFirst, tone.begin() + toneEnd, p.values + toneFirst))
+    {
+        applyPatch(p, tone.data(), toneFirst, toneEnd);
+        p.mark();
+    }
     p.draw();
 }
 bool selectorTurn(const void* plugin, int32_t delta)
 {
     auto& p = ui(plugin);
-    int index = int((std::max(0, p.screen.preset) + int64_t(delta) % presetCount + presetCount) % presetCount);
-    choose(p, index);
+    if (delta)
+    {
+        const int start = p.screen.toneIndex < 0 ? (delta > 0 ? -1 : 0) : p.screen.toneIndex;
+        chooseTone(p, (start + delta % presetCount + presetCount) % presetCount);
+    }
     return true;
 }
 bool selectorPush(const void* plugin)
@@ -964,8 +974,8 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
         if (s.list)
         {
             // Three rows leave one line of pixels over at the bottom.
-            int index = std::min(2, (y - Screen::header) / Screen::soundRow) * 4 + x * 4 / 780;
-            choose(p, index);
+            int index = std::min(2, (y - Screen::header) / Screen::toneRow) * 4 + x * 4 / 780;
+            chooseTone(p, index);
             return true;
         }
         if (s.xy.open)

@@ -12,15 +12,17 @@ Unzip the download on your computer. On the USB stick you start DriftOS from, op
 
 Up to version 0.6.5 the file was called `Plugins/Riptide.clap`. Delete that file if it is still on the stick. Projects and presets find Mist by its plug-in ID and are not affected.
 
-Choose **hdslave Mist** on a PLUGIN track. The synth opens on **Blue Hour**. Set the project to 138 BPM and play **01 → 02 → 04 → 03** in the Dawn set, one bar per pad. Try **Ion Trail** for the same chord changes as a plucked arpeggio. **White Caps** plays the chord in triplet stabs.
+Choose **hdslave Mist** on a PLUGIN track. The initial sound matches **Blue Hour**. DriftOS shows **INIT** until you load a preset. Set the project to 138 BPM and play **01 → 02 → 04 → 03** in the Dawn set, one bar per pad. Load **Ion Trail** from the PRESET card for the same chord changes as a plucked arpeggio. **White Caps** plays the chord in triplet stabs.
 
-Turn the SP-16's rotary selector to change sounds, or use the PRESET card DriftOS shows above the panel. Push the selector for all twelve. Switching sounds ends the current notes and keeps the chord and playing settings. Save the project to keep edits, including a custom gate.
+Use the **PRESET** card above Mist to load or save a complete setup. Factory presets start with the default pads and playing settings. Your own presets recall the pads, playing settings, rhythm and sound you saved.
+
+To keep the chords and rhythm while you try different sounds, turn the SP-16’s rotary selector. It changes only the controls from SAW through SPACE. Play the pad again to hear the new tone. DriftOS keeps the preset name and adds an asterisk when you edit it. Save the project to keep your changes.
 
 ## The original Super Saw
 
 Version 0.6.6 keeps the original 0.1.0 sound restored in 0.4.0. Hold a Dawn pad on Blue Hour. The centre saw stays in tune while six saws at slightly different pitches beat against it. Detune sets their spacing. Mix sets the balance between those saws and the centre. Stereo controls how far the two groups spread. The octave sub starts at its own phase. The sharp ramp edges bring back the original upper harmonics and high-note aliasing.
 
-The pump returns to its original response on each quarter note. Arp accents and chord balance affect the filter as they did in 0.1.0. Reload **White Caps** from the sound list to recall its original settings. Existing projects keep their saved controls and play through the restored engine.
+The pump returns to its original response on each quarter note. Arp accents and chord balance affect the filter as they did in 0.1.0. Reload **White Caps** from the PRESET card to recall its original settings. Existing projects keep their saved controls and play through the restored engine.
 
 The later fixes for delayed strums, overlapping glide, hard stops and transport jumps remain active. These transitions can differ from the original. All 92 parameter IDs and ranges, preset keys, chord pitches and the project state layout stay unchanged.
 
@@ -42,7 +44,7 @@ Tap **XY** at the top right, hold a hardware chord pad or a MIDI note and drag. 
 
 The six rate lanes run from 1/4 through 1/8, 1/8T, 1/16 and 1/16T to 1/32. The divisions follow the transport. Each lane has seven pixels of overlap to steady a held rate. A new touch always selects the lane under your finger. Both and Arp use the current pattern on the ARP page. If Mode is Off, they temporarily use Up Down. Tone leaves the arp alone.
 
-Tap **Hold** before a sweep to keep the last point while you change chords. Tap Hold again to release it. Changing XY modes, opening the sound browser, loading a sound, pressing Back or closing the panel also clears the point. The XY overlay is temporary and stays out of saved patches. To keep a setting in a project, dial the displayed values into the corresponding ARP, SAW and FILTER controls.
+Tap **Hold** before a sweep to keep the last point while you change chords. Tap Hold again to release it. Changing XY modes, opening the tone list, loading a tone or a preset, pressing Back or closing the panel also clears the point. The XY overlay is temporary and stays out of saved patches. To keep a setting in a project, dial the displayed values into the corresponding ARP, SAW and FILTER controls.
 
 Try Blue Hour. Hold a Dawn chord, start in the bottom left of Both and sweep up to 1/16. Move to 1/32 for a short roll and lift to bring back the whole chord.
 
@@ -50,7 +52,7 @@ Mist Current is the instrument’s custom typeface. Barlow stays in the longer g
 
 Tap **?** in the top right corner for a short guide to the current page. Switch tabs to read the other guides. Tap the guide or **?** to return to the controls. The tap that closes a guide leaves the settings underneath untouched.
 
-Eight voice lights sit beside the Mist logo. DriftOS shows the tempo and the sound's name above the panel, and each knob's name and value below it, so Mist leaves them all out and gives the room to the controls. On GATE and PULSE, steps 1–8 sit on the left and 9–16 on the right. A drag can cross the pool between the banks without writing extra steps. Pink follows the playhead. Each stack shows the step level and its horizontal width shows the gate time. A turquoise key is open and a dark key is closed. On PADS and PLAY, a held pad turns turquoise and its pink light comes on.
+Eight voice lights sit beside the Mist logo. DriftOS shows the tempo and the preset name above the panel, and each knob's name and value below it, so Mist leaves them all out and gives the room to the controls. On GATE and PULSE, steps 1–8 sit on the left and 9–16 on the right. A drag can cross the pool between the banks without writing extra steps. Pink follows the playhead. Each stack shows the step level and its horizontal width shows the gate time. A turquoise key is open and a dark key is closed. On PADS and PLAY, a held pad turns turquoise and its pink light comes on.
 
 ![Mist's FILTER page with the response curve, the envelope's sweep and the filter types](docs/filter.png)
 
@@ -62,7 +64,7 @@ Tap a bottom tab to assign six controls to the six encoders, from left to right.
 
 GATE, PULSE, PADS and PLAY use their room for the steps and the pads: turn the encoders for the rest, or drag a value in the strip DriftOS shows below.
 
-Push the selector to browse the bank and tap a sound to load it. Tap **BACK** or push the selector again to leave. A strip of miniature bars previews the stored rhythm and its division. For sounds with the gate depth at zero, the browser shows the arpeggiator mode and rate or the amp attack time.
+Push the selector to open **TONE ONLY**. Tap a tone such as **Echo Pluck** or **Slow Pad**. The bars show the volume envelope, with the filter type alongside. The matching tone lights up. GATE, PULSE, ARP, PADS and PLAY stay as you set them. Tap **BACK** or push the selector again to leave without making a change.
 
 | Page | Try this |
 | --- | --- |
@@ -100,7 +102,7 @@ The Mac wrapper expects the Colima Docker context `colima`, the cached `sp16-too
 
 On Linux ARM64 with the same toolchain, run `python3 -B tools/type.py` with Pillow installed, then `make -j2 sp16 preview` and `make check test` in the project directory. The two test targets share capture paths, so run them sequentially. The optional instruction and cache benchmarks need the matching QEMU 7 plug-in header at `build/qemu-plugin.h`.
 
-Both target checks capture the twelve Blue Hour pages, their playing guides and the sound browser at 780 × 285. The tests compare playback redraws to fresh page renders, including gate movement, arp position and held pads. To build the local gallery after the unit check, run the unit fixture with the `demos` argument in the toolchain, then run `python3 tools/listen.py`. Open `build/Mist-listen.html` to explore the captures, tap or drag to try the ripples and play the twelve stereo takes offline. The preview uses the same wave data as the plug-in and respects reduced motion. The XY view previews gestures and mapped values. The browser sound bank plays recordings. Live modulation is in the plug-in.
+Both target checks capture the twelve Blue Hour pages, their playing guides and the tone list at 780 × 285. The tests compare playback redraws to fresh page renders, including gate movement, arp position and held pads. To build the local gallery after the unit check, run the unit fixture with the `demos` argument in the toolchain, then run `python3 tools/listen.py`. Open `build/Mist-listen.html` to explore the captures, tap or drag to try the ripples and play the twelve stereo takes offline. The preview uses the same wave data as the plug-in and respects reduced motion. The XY view previews gestures and mapped values. The browser sound bank plays recordings. Live modulation is in the plug-in.
 
 The transpose test checks chords, single keys, strums and arp steps at several values, on the voices and on the samples. At zero the audio references stay the same.
 

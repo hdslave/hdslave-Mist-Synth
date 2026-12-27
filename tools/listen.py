@@ -17,12 +17,12 @@ assert len(patches) == len(notes)
 def data(file, mime):
     return 'data:' + mime + ';base64,' + base64.b64encode(file.read_bytes()).decode('ascii')
 
-tabs = ['Gate','Pulse','Arp','Pads','Play','Saw','Filter','Env','LFO1','LFO2','Echo','Space','Sounds']
-images = ''.join(f'<img alt="Blue Hour {name} panel" src="{data(build/(name.lower()+".png"), "image/png")}"'+
+tabs = ['Gate','Pulse','Arp','Pads','Play','Saw','Filter','Env','LFO1','LFO2','Echo','Space','Tones']
+images = ''.join(f'<img alt="Blue Hour {name} panel" src="{data(build/("sounds.png" if name == "Tones" else name.lower()+".png"), "image/png")}"'+
                  (' hidden' if i else '')+'>' for i,name in enumerate(tabs + ["guide-"+name for name in tabs[:-1]] + ["xy","xy-arp","xy-tone","xy-hold","guide-xy"]))
 buttons = ''.join(f'<button aria-label="{name} page" onclick="showPanel({i})"></button>' for i,name in enumerate(tabs[:-1]))
 options = ''.join(f'<option value="{i}">{name}</option>' for i,name in enumerate(tabs+["XY"]))
-bank = ''.join(f'<button aria-label="Play {html.escape(name)}" onclick="selectTrack({i},true)"></button>' for i,(_,name) in enumerate(patches))
+bank = ''.join(f'<button aria-label="Play the {html.escape(name)} recording" onclick="selectTrack({i},true)"></button>' for i,(_,name) in enumerate(patches))
 tracks = []
 samples = []
 for i, (key,name) in enumerate(patches):
@@ -75,9 +75,10 @@ footer{margin-top:16px;font-size:13px}footer p{font-size:13px}
 <button id="help" aria-label="Toggle playing tips" onclick="guide(!tips)"></button>
 <button id="dismiss" aria-label="Close playing tips" onclick="guide(false)" hidden></button>
 <nav id="tabs" aria-label="Panel pages">@TABS@</nav>
-<nav id="bank" aria-label="Play a preset" hidden>@BANK@</nav>
+<nav id="bank" aria-label="Factory recordings by tone" hidden>@BANK@</nav>
 <nav id="modes" aria-label="XY modes" hidden><button aria-label="Both" onclick="selectPad(0)"></button><button aria-label="Arp" onclick="selectPad(1)"></button><button aria-label="Tone" onclick="selectPad(2)"></button><button aria-label="Hold" onclick="keepPad()"></button></nav>
 <canvas id="marker" width="780" height="285" aria-hidden="true"></canvas><canvas id="water" width="780" height="285" aria-hidden="true"></canvas></div>
+<p id="toneNote" hidden>Tap a tone here to hear its full factory recording. On the SP-16, TONE ONLY keeps your pads and rhythm.</p>
 <p id="xyNote" hidden>XY shows the gestures and values. The audio below plays recorded takes.</p>
 <div class="transport"><div id="now" aria-live="polite"></div><audio controls preload="metadata"></audio><a id="save">Save WAV</a></div>
 <section aria-label="Choose a sound to play">@TRACKS@</section>
@@ -96,6 +97,7 @@ function showPanel(i){
  if(i<12)last=i;
  if(i===12)tips=false;
  if(i!==13){point=null;keep=false;dragId=null}
+ document.getElementById('toneNote').hidden=i!==12;
  document.getElementById('xyNote').hidden=i!==13;
  document.getElementById('help').hidden=i===12;
  document.getElementById('help').setAttribute('aria-expanded', String(tips));

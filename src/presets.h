@@ -203,12 +203,24 @@ inline const Preset* findPreset(const char* k)
                 return &s;
     return nullptr;
 }
-inline void presetValuesOf(const Preset& s, float* p)
+inline void settingsOf(const Preset& s, float* p, unsigned first, unsigned end)
 {
-    for (unsigned i = pattern; i < paramCount; ++i)
+    for (unsigned i = first; i < end; ++i)
         p[i] = paramTable[i].def;
     for (auto& e : s.settings)
-        if (e.id >= pattern)
+        if (e.id >= first && e.id < end)
             p[e.id] = e.value;
+}
+// What a host's preset loads: the gate, the pulse, the arp and the tone.
+inline void presetValuesOf(const Preset& s, float* p)
+{
+    settingsOf(s, p, pattern, paramCount);
+}
+// What the selector and the sound list load: SAW to SPACE alone. The chords, the playing, the gate, the pulse and the
+// arp stay as the player set them up.
+inline constexpr unsigned toneFirst = detune, toneEnd = step0;
+inline void toneOf(const Preset& s, float* p)
+{
+    settingsOf(s, p, toneFirst, toneEnd);
 }
 } // namespace mist

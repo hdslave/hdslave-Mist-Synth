@@ -7,6 +7,7 @@
 #include "plugin/clap/RemoteControls.h"
 #include "png.h"
 #include "../src/params.h"
+#include <clap/factory/preset-discovery.h>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -87,11 +88,35 @@ int main()
     assert(rc.turn(0, false, 3, 1800));
     block();
     i.idle(1850);
+    rc.endGestures();
+    block();
+    assert(i.loadPreset(CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, {}, "ion-trail"));
+    assert(i.takePresetLoaded() && i.value(mist::arp) == 3 && i.value(mist::cutoff) == 44);
+    assert(i.setValue(mist::key, 5));
+    assert(i.setValue(mist::arpDiv, 1));
+    assert(i.setValue(mist::depth, 37));
+    block();
+    i.idle(1880);
+    const auto checkSetup = [&]
+    {
+        assert(i.value(mist::key) == 5 && i.value(mist::arp) == 3);
+        assert(i.value(mist::arpDiv) == 1 && i.value(mist::depth) == 37);
+    };
+    i.clearDirty();
+    // The panel's rotary and touch paths must update the host's parameter cache without reporting a preset load.
     assert(screen.selectorTurn(1));
     block();
     i.idle(1900);
-    rc.endGestures();
+    assert(!i.takePresetLoaded() && i.stateDirty() && i.value(mist::cutoff) == 57);
+    checkSetup();
+    i.clearDirty();
+    assert(screen.selectorPush() && screen.touch(0, 97, 90));
+    screen.releaseTouch();
     block();
+    i.idle(1950);
+    assert(!i.takePresetLoaded() && i.stateDirty() && i.value(mist::cutoff) == 73);
+    checkSetup();
+    puts("DriftOS kept the key, arp and gate and received each tone as an edit");
     auto state = i.saveState();
     assert(state && !state.value().empty());
     std::printf("DriftOS opened screen v%d %dx%d, %d pages, %zu params, %zu state bytes, peak %.4f\n",
@@ -171,6 +196,7 @@ int main()
     assert(i.loadState(state.value()));
     block(true);
     i.idle(20000);
+    checkSetup();
     std::printf("DriftOS 8400 full-stack blocks, peak %.4f, state restored, no host thread violations\n", peak);
     // No audio processing or idle events here. A touch must request its own
     // follow-up frames and stop exactly on the original picture.

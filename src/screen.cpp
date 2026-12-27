@@ -522,45 +522,38 @@ struct Plate
         }
     }
 
-    void browser(int preset)
+    void tones(const float* values)
     {
+        // Describe the timbre here. The factory preset names belong to the host's PRESET card.
+        static constexpr const char* labels[] = {
+            "Super Saw",   "Echo Pluck", "Square Sub", "Shimmer Saw", "Short Pluck", "Slow Pad",
+            "Phased Saw",  "Band Pass",  "Soft Echo",  "Sharp Lead",  "Filter Sweep", "Wide Lead"};
+        static_assert(std::size(labels) == presetCount);
         for (int i = 0; i < presetCount; ++i)
         {
             Patch patch{};
-            presetValuesOf(presetTable[i], patch.data());
-            int x = i % 4 * 195 + 5, y = i / 4 * Screen::soundRow + Screen::header + 4;
-            bool on = preset == i;
+            toneOf(presetTable[i], patch.data());
+            int x = i % 4 * 195 + 5, y = i / 4 * Screen::toneRow + Screen::header + 4;
+            const bool on = std::equal(patch.begin() + toneFirst, patch.begin() + toneEnd, values + toneFirst);
             Color accent = on ? ink : ice;
             sprite(x, y, on ? art::patchOn : art::patch);
-            char num[16];
-            std::snprintf(num, sizeof(num), "%02d", i + 1);
-            text(x + 22, y + 21, num, 18, accent, 30);
-            text(x + 108, y + 21, presetTable[i].name, 21, on ? ink : white, 142);
-            if (patch[depth])
+            text(x + 92, y + 21, labels[i], 21, on ? ink : white, 168);
+            // How a note swells, falls and fades in this tone, let go after ten of the sixteen bars.
+            constexpr float reach = 6, off = 10;
+            const auto duration = [&](Id id) { return std::max(.5f, spot(id, patch[id]) * reach); };
+            const float held = patch[sustain] * .01f, rise = duration(attack), down = duration(decay),
+                        fade = duration(release);
+            for (int j = 0; j < 16; ++j)
             {
-                for (int j = 0; j < 16; ++j)
-                {
-                    int level = grooveLevel(patch.data(), j);
-                    int xx = x + 12 + 7 * j;
-                    tint(xx, y + 40, 5, 21, 0x0e3c96, 132);
-                    if (j < int(patch[steps]) && level)
-                        gradient(xx, y + 61 - level * 7, 5, level * 7, accent, on ? 0x163369 : 0x3467db);
-                }
-                text(x + 153, y + 51, divisions[int(patch[division])], 16, accent, 50);
+                const float at = j + .5f;
+                const float level = at < rise  ? at / rise
+                                    : at < off ? held + (1 - held) * fast::exp2(-5.77f * std::min((at - rise) / down, 3.f))
+                                               : held * fast::exp2(-7.21f * std::min((at - off) / fade, 3.f));
+                const int xx = x + 12 + 7 * j, h = int(std::lround(21 * level));
+                tint(xx, y + 40, 5, 21, 0x0e3c96, 132);
+                gradient(xx, y + 61 - h, 5, h, accent, on ? 0x163369 : 0x3467db);
             }
-            else if (patch[arp])
-            {
-                text(x + 28, y + 51, "ARP", 14, accent, 37, 1);
-                text(x + 88, y + 51, arpModes[int(patch[arp])], 16, on ? ink : white, 85);
-                text(x + 153, y + 51, divisions[int(patch[arpDiv])], 16, accent, 50);
-            }
-            else
-            {
-                char label[32];
-                formatParam(paramTable[attack], patch[attack], label, sizeof(label));
-                text(x + 47, y + 51, "ATTACK", 14, accent, 75, 1);
-                text(x + 129, y + 51, label, 16, on ? ink : white, 90);
-            }
+            text(x + 153, y + 51, filters[int(patch[filter])], 16, accent, 50);
         }
     }
 };
@@ -633,14 +626,18 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
     constexpr int xyView = pageCount * 2;
     int view = list ? -1 : xy.open ? xyView + int(help) : page + (help ? pageCount : 0);
     bool switched = lastView != view;
-    bool edited = lastPreset != preset || !std::equal(painted.begin(), painted.end(), p);
+    bool edited = lastTone != toneIndex || !std::equal(painted.begin(), painted.end(), p);
     // Page changes normally leave the header alone. The guide button
     // has three appearances (closed, open and hidden in the browser).
     if (lastView == -2 || list != (lastView == -1) || (!list && xy.open) != (lastView >= xyView) ||
         (!list && help) != (lastView >= pageCount && lastView != xyView))
     {
         r.header(lamps);
-        // The sound list opens from the rotary. Like the pad, it closes here.
+        if (list)
+        {
+            r.tint(300, 0, 270, header, ink, 176);
+            r.text(435, 26, "TONE ONLY", 24, ice, 260, 2);
+        }
         bool back = list || xy.open;
         r.button(XY::buttonX, XY::buttonWidth, back ? "BACK" : "XY", back);
         if (!list)
@@ -658,13 +655,13 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
         cursor = -1;
     if (list)
     {
-        if (switched || lastPreset != preset)
+        if (switched || !std::equal(painted.begin() + toneFirst, painted.begin() + toneEnd, p + toneFirst))
         {
             for (int y = Screen::header; y < 285; ++y)
                 std::copy_n(art::pool[Screen::header + (y - Screen::header) * Screen::body / (285 - Screen::header)],
                             780, pixels.data() + y * 780);
             r.tint(0, Screen::header, 780, 285 - Screen::header, ink, 179);
-            r.browser(preset);
+            r.tones(p);
             dirty.add(0, header, 780, 285 - header);
         }
     }
@@ -837,7 +834,7 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
     if (edited)
         std::copy_n(p, paramCount, painted.begin());
     lastView = view;
-    lastPreset = preset;
+    lastTone = toneIndex;
     lastLamps = lamps;
     lastStep = step;
     lastCursor = cursor;
