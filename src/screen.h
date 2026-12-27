@@ -51,7 +51,7 @@ struct Screen
         float across = 150, up = 150; // pixels for the whole range, 0 where that direction does nothing
     };
     static Pull pull(int page, int x, int y, int selectedBank);
-    int page = 0, toneIndex = 0, drag = -1, second = -1, prevX = -1, prevY = -1;
+    int page = 0, drag = -1, second = -1, prevX = -1, prevY = -1;
     float dragValue = 0, across = 0, up = 0, spots[2]{};
     bool pulled = false; // a drag has left the reach of a tap
     bool list = false, help = false;

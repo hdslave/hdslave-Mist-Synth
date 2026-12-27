@@ -203,7 +203,7 @@ inline const Preset* findPreset(const char* k)
                 return &s;
     return nullptr;
 }
-inline void settingsOf(const Preset& s, float* p, unsigned first, unsigned end)
+inline constexpr void settingsOf(const Preset& s, float* p, unsigned first, unsigned end)
 {
     for (unsigned i = first; i < end; ++i)
         p[i] = paramTable[i].def;
@@ -212,7 +212,7 @@ inline void settingsOf(const Preset& s, float* p, unsigned first, unsigned end)
             p[e.id] = e.value;
 }
 // What a host's preset loads: the gate, the pulse, the arp and the tone.
-inline void presetValuesOf(const Preset& s, float* p)
+inline constexpr void presetValuesOf(const Preset& s, float* p)
 {
     settingsOf(s, p, pattern, paramCount);
 }
@@ -222,5 +222,25 @@ inline constexpr unsigned toneFirst = detune, toneEnd = step0;
 inline void toneOf(const Preset& s, float* p)
 {
     settingsOf(s, p, toneFirst, toneEnd);
+}
+
+// Expand the factory settings once, so comparing or painting tones needs no temporary patches.
+inline constexpr auto factoryPatches = []
+{
+    std::array<Patch, presetCount> patches{};
+    for (int i = 0; i < presetCount; ++i)
+        presetValuesOf(presetTable[i], patches[i].data());
+    return patches;
+}();
+
+inline int matchingTone(const float* values)
+{
+    for (int i = 0; i < presetCount; ++i)
+    {
+        const auto& patch = factoryPatches[i];
+        if (std::equal(patch.begin() + toneFirst, patch.begin() + toneEnd, values + toneFirst))
+            return i;
+    }
+    return -1;
 }
 } // namespace mist

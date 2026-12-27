@@ -522,8 +522,21 @@ struct Plate
         }
     }
 
-    void tones(const float* values)
+    void tones(int selected, int previous, bool full, Screen::Damage& dirty)
     {
+        // Restore the water under translucent tiles before drawing a changed highlight.
+        auto background = [&](int x, int y, int w, int h)
+        {
+            for (int row = y; row < y + h; ++row)
+            {
+                const int src = Screen::header + (row - Screen::header) * Screen::body / (285 - Screen::header);
+                std::copy_n(art::pool[src] + x, w, pixels + row * 780 + x);
+            }
+            tint(x, y, w, h, ink, 179);
+            dirty.add(x, y, w, h);
+        };
+        if (full)
+            background(0, Screen::header, 780, 285 - Screen::header);
         // Describe the timbre here. The factory preset names belong to the host's PRESET card.
         static constexpr const char* labels[] = {
             "Super Saw",   "Echo Pluck", "Square Sub", "Shimmer Saw", "Short Pluck", "Slow Pad",
@@ -531,10 +544,13 @@ struct Plate
         static_assert(std::size(labels) == presetCount);
         for (int i = 0; i < presetCount; ++i)
         {
-            Patch patch{};
-            toneOf(presetTable[i], patch.data());
+            if (!full && i != previous && i != selected)
+                continue;
+            const auto& patch = factoryPatches[i];
             int x = i % 4 * 195 + 5, y = i / 4 * Screen::toneRow + Screen::header + 4;
-            const bool on = std::equal(patch.begin() + toneFirst, patch.begin() + toneEnd, values + toneFirst);
+            if (!full)
+                background(x, y, std::size(art::patch[0]), std::size(art::patch));
+            const bool on = i == selected;
             Color accent = on ? ink : ice;
             sprite(x, y, on ? art::patchOn : art::patch);
             text(x + 92, y + 21, labels[i], 21, on ? ink : white, 168);
@@ -626,7 +642,7 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
     constexpr int xyView = pageCount * 2;
     int view = list ? -1 : xy.open ? xyView + int(help) : page + (help ? pageCount : 0);
     bool switched = lastView != view;
-    bool edited = lastTone != toneIndex || !std::equal(painted.begin(), painted.end(), p);
+    bool edited = !std::equal(painted.begin(), painted.end(), p);
     // Page changes normally leave the header alone. The guide button
     // has three appearances (closed, open and hidden in the browser).
     if (lastView == -2 || list != (lastView == -1) || (!list && xy.open) != (lastView >= xyView) ||
@@ -655,14 +671,13 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
         cursor = -1;
     if (list)
     {
-        if (switched || !std::equal(painted.begin() + toneFirst, painted.begin() + toneEnd, p + toneFirst))
+        if (switched ||
+            (edited && !std::equal(painted.begin() + toneFirst, painted.begin() + toneEnd, p + toneFirst)))
         {
-            for (int y = Screen::header; y < 285; ++y)
-                std::copy_n(art::pool[Screen::header + (y - Screen::header) * Screen::body / (285 - Screen::header)],
-                            780, pixels.data() + y * 780);
-            r.tint(0, Screen::header, 780, 285 - Screen::header, ink, 179);
-            r.tones(p);
-            dirty.add(0, header, 780, 285 - header);
+            const int selected = matchingTone(p);
+            if (switched || selected != lastTone)
+                r.tones(selected, lastTone, switched, dirty);
+            lastTone = selected;
         }
     }
     else if (help)
@@ -834,7 +849,6 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
     if (edited)
         std::copy_n(p, paramCount, painted.begin());
     lastView = view;
-    lastTone = toneIndex;
     lastLamps = lamps;
     lastStep = step;
     lastCursor = cursor;

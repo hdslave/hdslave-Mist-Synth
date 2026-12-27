@@ -18,6 +18,8 @@ Use the **PRESET** card above Mist to load or save a complete setup. Factory pre
 
 To keep the chords and rhythm while you try different sounds, turn the SP-16’s rotary selector. It changes only the controls from SAW through SPACE. Play the pad again to hear the new tone. DriftOS keeps the preset name and adds an asterisk when you edit it. Save the project to keep your changes.
 
+Push the selector to open **TONE ONLY**. The lit tile matches the current sound. If you edit the sound until no tile matches, one click clockwise selects Super Saw and one click anticlockwise selects Wide Lead.
+
 ## The original Super Saw
 
 Version 0.6.6 keeps the original 0.1.0 sound restored in 0.4.0. Hold a Dawn pad on Blue Hour. The centre saw stays in tune while six saws at slightly different pitches beat against it. Detune sets their spacing. Mix sets the balance between those saws and the centre. Stereo controls how far the two groups spread. The octave sub starts at its own phase. The sharp ramp edges bring back the original upper harmonics and high-note aliasing.

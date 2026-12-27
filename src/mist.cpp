@@ -96,7 +96,15 @@ struct Plugin
     std::atomic<bool> changed[paramCount]{};
     // One notification for a patch, parameter edits and live XY. Only
     // consume it when there is work, keeping idle blocks read-only here.
-    enum Work : uint32_t { patch = 1, edit = 2, perform = 4 };
+    enum Work : uint32_t
+    {
+        edit = 1,
+        perform = 2,
+        loadTone = 4,
+        loadPreset = 8,
+        loadState = 16,
+        patch = loadTone | loadPreset | loadState
+    };
     std::atomic<uint32_t> pending{0};
     std::atomic<bool> redraw{true}, opened{false};
     std::atomic<int> touch{-1}, tapped{-1}, cursor{0}, lamps{0}, step{0}, latest{0};
@@ -194,8 +202,22 @@ Plugin& of(const clap_plugin* p)
 {
     return *static_cast<Plugin*>(p->plugin_data);
 }
-void applyPatch(Plugin& p, const float* v, unsigned first = 0, unsigned end = paramCount)
+// The ranges nest. When several loads reach the same block, the widest one covers them all.
+struct PatchRange
 {
+    unsigned first, end;
+};
+constexpr PatchRange patchRange(uint32_t jobs)
+{
+    if (jobs & Plugin::loadState)
+        return {0, paramCount};
+    if (jobs & Plugin::loadPreset)
+        return {pattern, paramCount};
+    return {toneFirst, toneEnd};
+}
+void applyPatch(Plugin& p, const float* v, Plugin::Work scope)
+{
+    const auto [first, end] = patchRange(scope);
     p.clearXY();
     // A finger still on a setting must not pull the new sound back to the old one. On a pad it plays on.
     if (p.screen.drag != -3)
@@ -208,7 +230,7 @@ void applyPatch(Plugin& p, const float* v, unsigned first = 0, unsigned end = pa
     }
     p.touch = -1;
     p.tapped = -1;
-    p.pending.fetch_or(Plugin::patch, std::memory_order_release);
+    p.pending.fetch_or(scope, std::memory_order_release);
     p.draw();
     p.wake();
     if (p.params && p.params->rescan)
@@ -382,6 +404,16 @@ void apply(Plugin& p, const clap_output_events* out)
     auto jobs = p.pending.exchange(0, std::memory_order_acquire);
     if (jobs & Plugin::patch)
     {
+        // A full output queue can leave a panel edit mid-gesture. Drop a superseded value,
+        // but still close a gesture whose BEGIN reached the host.
+        const auto [first, end] = patchRange(jobs);
+        if (p.sending >= 0 && unsigned(p.sending) >= first && unsigned(p.sending) < end)
+        {
+            if (p.phase == 0)
+                p.sending = -1;
+            else
+                p.phase = 2;
+        }
         p.engine.reset();
         p.audition = -1;
         p.fade.begin();
@@ -540,18 +572,7 @@ bool stateLoad(const clap_plugin* plugin, const clap_istream* stream)
         if (index >= 0)
             loaded[index] = clampParam(paramTable[index], pair.value);
     }
-    applyPatch(p, loaded);
-    p.screen.toneIndex = -1;
-    for (int i = 0; i < presetCount; ++i)
-    {
-        Patch v{};
-        toneOf(presetTable[i], v.data());
-        if (std::equal(v.begin() + toneFirst, v.begin() + toneEnd, loaded + toneFirst))
-        {
-            p.screen.toneIndex = i;
-            break;
-        }
-    }
+    applyPatch(p, loaded, Plugin::loadState);
     return true;
 }
 const clap_plugin_state stateExtension{stateSave, stateLoad};
@@ -569,10 +590,7 @@ bool presetFromLocation(const clap_plugin* plugin, uint32_t kind, const char*, c
             hostPresets->on_error(p.host, kind, nullptr, key, 0, "no such preset");
         return false;
     }
-    Patch patch{};
-    presetValuesOf(*preset, patch.data());
-    p.screen.toneIndex = int(preset - presetTable);
-    applyPatch(p, patch.data(), pattern);
+    applyPatch(p, factoryPatches[preset - presetTable].data(), Plugin::loadPreset);
     if (hostPresets && hostPresets->loaded)
         hostPresets->loaded(p.host, kind, nullptr, key);
     return true;
@@ -885,22 +903,22 @@ void chooseTone(Plugin& p, int index)
 {
     p.screen.list = false;
     p.screen.help = false;
-    p.screen.toneIndex = index;
-    Patch tone{};
-    toneOf(presetTable[index], tone.data());
+    const auto& tone = factoryPatches[index];
     if (!std::equal(tone.begin() + toneFirst, tone.begin() + toneEnd, p.values + toneFirst))
     {
-        applyPatch(p, tone.data(), toneFirst, toneEnd);
+        applyPatch(p, tone.data(), Plugin::loadTone);
         p.mark();
     }
-    p.draw();
+    else
+        p.draw();
 }
 bool selectorTurn(const void* plugin, int32_t delta)
 {
     auto& p = ui(plugin);
     if (delta)
     {
-        const int start = p.screen.toneIndex < 0 ? (delta > 0 ? -1 : 0) : p.screen.toneIndex;
+        const int current = matchingTone(p.snapshot().data());
+        const int start = current < 0 ? (delta > 0 ? -1 : 0) : current;
         chooseTone(p, (start + delta % presetCount + presetCount) % presetCount);
     }
     return true;

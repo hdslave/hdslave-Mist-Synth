@@ -116,6 +116,17 @@ int main()
     i.idle(1950);
     assert(!i.takePresetLoaded() && i.stateDirty() && i.value(mist::cutoff) == 73);
     checkSetup();
+    // A host knob can move the sound off every tile. Start from the first tone on the next clockwise click.
+    assert(i.setValue(mist::cutoff, 51));
+    block();
+    i.idle(1960);
+    assert(i.value(mist::cutoff) == 51);
+    i.clearDirty();
+    assert(screen.selectorTurn(1));
+    block();
+    i.idle(1980);
+    assert(!i.takePresetLoaded() && i.stateDirty() && i.value(mist::cutoff) == 73);
+    checkSetup();
     puts("DriftOS kept the key, arp and gate and received each tone as an edit");
     auto state = i.saveState();
     assert(state && !state.value().empty());

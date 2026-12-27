@@ -193,7 +193,7 @@ struct Host
     }
     // Replay only the reported rectangles onto a host's previous copy.
     // A fresh destination must recover the identical frame on force_full.
-    void update(std::vector<uint32_t>& pixels, unsigned capacity, bool partial = false)
+    unsigned update(std::vector<uint32_t>& pixels, unsigned capacity, bool partial = false)
     {
         auto shown = pixels;
         sixteen_screen_surface_t s{sizeof(s), 2, pixels.data(), 780, 285, 790, 0, 100};
@@ -215,6 +215,7 @@ struct Host
         if (partial)
             assert(area > 0 && area < 780 * 285 / 2);
         assert(shown == pixels && shown == picture());
+        return area;
     }
     void tap(int x, int y)
     {
@@ -804,17 +805,30 @@ struct Host
         assert(screen->selector_push(plug));
         tap(97, 90);
         assert(marks == initialMarks && rescans == initialScans && presets == initialLoads);
-        // The highlight represents the actual tone, including after a host edit while the list is open.
+        // Let the touch ripple clear before measuring the highlight alone.
+        screen->on_close(plug);
+        screen->on_open(plug, 780, 285);
         assert(screen->selector_push(plug));
         auto lit = picture();
         auto shown = lit;
+        constexpr unsigned tile = 195 * 78;
         set(cutoff, 51);
-        update(shown, SIXTEEN_SCREEN_MAX_DIRTY);
-        assert(shown != lit);
+        assert(update(shown, SIXTEEN_SCREEN_MAX_DIRTY, true) <= tile && shown != lit);
+        set(cutoff, 52);
+        assert(update(shown, SIXTEEN_SCREEN_MAX_DIRTY) == 0);
         set(cutoff, 73);
-        update(shown, SIXTEEN_SCREEN_MAX_DIRTY);
-        assert(shown == lit);
-        assert(screen->selector_push(plug));
+        assert(update(shown, SIXTEEN_SCREEN_MAX_DIRTY, true) <= tile && shown == lit);
+        // Compare two-tile updates to a complete repaint, including the translucent edges.
+        for (int i = 1; i <= presetCount; ++i)
+        {
+            sound(i % presetCount);
+            assert(update(shown, SIXTEEN_SCREEN_MAX_DIRTY, true) <= 2 * tile);
+            assert(screen->selector_push(plug));
+            picture();
+            assert(screen->selector_push(plug));
+            assert(shown == picture());
+        }
+        assert(shown == lit && screen->selector_push(plug));
         // A step entered just before a turn still reaches the host on its next block.
         tap(30, 265);
         tap(29, 217);
@@ -854,8 +868,15 @@ struct Host
         // From a custom tone that no longer matches a tile, begin at the first or last tone.
         set(cutoff, 51);
         const auto custom = saved();
+        assert(screen->selector_turn(plug, 1) && value(cutoff) == 73);
+        set(cutoff, 51);
+        assert(screen->selector_turn(plug, -1) && value(cutoff) == 80);
         assert(restore(custom) && screen->selector_turn(plug, 1) && value(cutoff) == 73);
         assert(restore(custom) && screen->selector_turn(plug, -1) && value(cutoff) == 80);
+        // Host edits can also bring back an exact tone without ever selecting its tile.
+        for (unsigned i = toneFirst; i < toneEnd; ++i)
+            set(Id(i), paramTable[i].def);
+        assert(screen->selector_turn(plug, 1) && value(cutoff) == 44);
         const int named = presets;
         sound(1);
         expected = setup;
@@ -866,6 +887,80 @@ struct Host
         sound(0);
         screen->on_close(plug);
         puts("PASSED tones under the same pads, gate and arp, and presets that bring their own");
+    }
+    // Exhaust the host queue before each part of a panel gesture. A load can replace its
+    // parameter while the host is making room, but must always balance BEGIN and END.
+    void blockedEdits()
+    {
+        struct Queue
+        {
+            int room;
+            Id id;
+            int begins = 0, values = 0, ends = 0;
+        } queue{};
+        clap_output_events limited{&queue, [](const clap_output_events* out, const clap_event_header* event)
+        {
+            auto& q = *static_cast<Queue*>(out->ctx);
+            if (q.room-- <= 0)
+                return false;
+            if (event->type == CLAP_EVENT_PARAM_VALUE)
+            {
+                assert(reinterpret_cast<const clap_event_param_value*>(event)->param_id == q.id);
+                assert(q.begins == 1 && !q.ends);
+                ++q.values;
+            }
+            else
+            {
+                assert(reinterpret_cast<const clap_event_param_gesture*>(event)->param_id == q.id);
+                if (event->type == CLAP_EVENT_PARAM_GESTURE_BEGIN)
+                    ++q.begins;
+                else
+                {
+                    assert(event->type == CLAP_EVENT_PARAM_GESTURE_END && q.begins == 1);
+                    ++q.ends;
+                }
+            }
+            return true;
+        }};
+        auto flush = [&] { params->flush(plug, &in, &limited); };
+        screen->on_open(plug, 780, 285);
+        for (int room : {0, 1, 2})
+        {
+            sound(0);
+            tap(356, 265);
+            tap(585, 208);
+            assert(value(subWave) == 2);
+            queue = {room, subWave};
+            flush();
+            assert(screen->selector_turn(plug, 1) && value(subWave) == 0);
+            queue.room = 10;
+            flush();
+            assert(queue.begins == (room > 0) && queue.ends == queue.begins && queue.values == (room == 2));
+        }
+        enum Load { toneOnly, presetThenTone, stateThenTone };
+        for (Load loadKind : {toneOnly, presetThenTone, stateThenTone})
+        {
+            sound(0);
+            const auto bytes = saved();
+            tap(162, 265);
+            tap(100, 75);
+            assert(value(arp) == 1);
+            queue = {1, arp};
+            flush();
+            if (loadKind == presetThenTone)
+                sound(0);
+            if (loadKind == stateThenTone)
+                assert(restore(bytes));
+            assert(screen->selector_turn(plug, 1));
+            queue.room = 10;
+            flush();
+            // A tone keeps the arp edit. A preceding preset or state load replaces it.
+            assert(queue.begins == 1 && queue.ends == 1 && queue.values == (loadKind == toneOnly));
+            assert(value(arp) == (loadKind == toneOnly));
+        }
+        sound(0);
+        screen->on_close(plug);
+        puts("PASSED interrupted gestures across tone, preset and project loads");
     }
     bool restore(const std::vector<uint8_t>& bytes)
     {
@@ -1803,6 +1898,7 @@ int main(int argc, char** argv)
     h.panel();
     h.roundTrip();
     h.tones();
+    h.blockedEdits();
     xyTest(argv[1]);
 #ifndef __arm__
     harmony();
