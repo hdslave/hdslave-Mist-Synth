@@ -1177,7 +1177,8 @@ struct Host
         screen->on_open(plug, 780, 285);
         stack();
         bool cache = scene == "cache";
-        const bool xyHit = scene == "xyhit";
+        const bool fmHit = scene == "xyfmhit";
+        const bool xyHit = scene == "xyhit" || fmHit;
         const bool xy =
             scene == "xy" || scene == "xyarp" || scene == "xytone" || scene == "xyshape" || scene == "xyfm";
         if (xy || xyHit)
@@ -1185,13 +1186,13 @@ struct Host
             tap(640, 25);
             if (scene == "xyarp" || scene == "xytone")
                 tap(60, scene == "xyarp" ? 120 : 167);
-            if (scene == "xyshape" || scene == "xyfm")
+            if (scene == "xyshape" || scene == "xyfm" || fmHit)
             {
                 tap(60, 214);
                 set(layout, 1);
                 set(morph1, 38);
                 set(detune2, -22);
-                if (scene == "xyfm")
+                if (scene == "xyfm" || fmHit)
                     set(fmDepth, 142);
             }
         }
@@ -1251,8 +1252,9 @@ struct Host
                 if (scene == "burst" || cache || xyHit)
                     replace(offset + 12, i / 8 + 2);
             }
-            // Cross a rate boundary on callback 128, just before two
-            // chord replacements at samples 7 and 19. Keep the FX tails hot.
+            // Move the pad on callback 128, just before chord replacements
+            // at samples 7 and 19. Cross a rate boundary in Both or change
+            // detune and shape under FM. Keep the FX tails hot.
             if (xyHit && i % 23 == 13)
                 assert(screen->touch(plug, i == 13 ? 0 : 1, 164 + i / 23 * 60, 230 - i / 23 * 28));
             if (editor && i % 23 == 0)

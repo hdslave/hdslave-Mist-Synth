@@ -152,7 +152,7 @@ The touch effect runs on the UI thread. The most recent touch position replaces 
 
 ARMv7 processes four samples at a time during morphing, distributed stereo and FM. When a note or an automation event leaves fewer than four samples, the shorter path handles them one at a time. Padded samples advance only the base phase, which is rewound before processing the next event. The eight voices share stereo weights for each control tick. Editing the pad on SHAPE sets bits for the affected parameters, so the audio thread can skip untouched controls.
 
-Run `sh tools/bench.sh <before.clap> <after.clap>` in the toolchain with two builds of 0.7.0 and one build of `build/unit`. The scenes `xyshape` and `xyfm` exercise the oscillator pad, `shapepage` edits saved controls, and `shapefm1` and `shapefm2` split playback with automation every one or two samples. The instruction counter reports single-block costs and the busiest runs of two, four and eight adjacent callbacks. The script checks both channels against the first plug-in for every scene.
+Run `sh tools/bench.sh <before.clap> <after.clap>` in the toolchain with two builds of 0.7.0 and one build of `build/unit`. The scenes `xyshape` and `xyfm` exercise the oscillator pad, `shapepage` edits saved controls, and `shapefm1` and `shapefm2` split playback with automation every one or two samples. The `xyfmhit` cache scene moves the oscillator pad with FM enabled and replaces two chords in the same callback. The instruction counter reports single-block costs and the busiest runs of two, four and eight adjacent callbacks. The script checks both channels against the first plug-in for every scene.
 
 ### ARMv7 audio work in 0.6.5
 
