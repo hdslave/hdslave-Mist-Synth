@@ -13,7 +13,7 @@ const char* const features[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEAT
                                 CLAP_PLUGIN_FEATURE_STEREO, nullptr};
 const clap_plugin_descriptor descriptor{
     CLAP_VERSION,
-    "com.hdslave.riptide",
+    "com.hdslave.mist",
     "hdslave Mist",
     "hdslave",
     "",
@@ -1233,7 +1233,7 @@ const clap_plugin* factoryCreate(const clap_plugin_factory*, const clap_host* ho
 const clap_plugin_factory factory{factoryCount, factoryDescriptor, factoryCreate};
 
 // Preset discovery: one provider, one location inside the plug-in, the sounds of presets.h.
-const clap_preset_discovery_provider_descriptor presetProviderDescriptor{CLAP_VERSION, "com.hdslave.riptide.presets",
+const clap_preset_discovery_provider_descriptor presetProviderDescriptor{CLAP_VERSION, "com.hdslave.mist.presets",
                                                                          "hdslave Mist sounds", "hdslave"};
 
 bool providerInit(const clap_preset_discovery_provider* provider)

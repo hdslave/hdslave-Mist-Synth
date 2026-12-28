@@ -6,6 +6,7 @@
 #include "wav.h"
 #include "xy.h"
 #include <clap/clap.h>
+#include <clap/factory/preset-discovery.h>
 #include <sixteen/screen.h>
 #include <sixteen/transpose.h>
 #include <cassert>
@@ -53,6 +54,14 @@ struct Host
         entry = static_cast<const clap_plugin_entry*>(dlsym(handle, "clap_entry"));
         assert(entry && entry->init(path));
         auto* factory = static_cast<const clap_plugin_factory*>(entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
+        assert(factory && factory->get_plugin_count(factory) == 1);
+        const auto* desc = factory->get_plugin_descriptor(factory, 0);
+        assert(desc && !std::strcmp(desc->id, "com.hdslave.mist"));
+        auto* discovery = static_cast<const clap_preset_discovery_factory*>(
+            entry->get_factory(CLAP_PRESET_DISCOVERY_FACTORY_ID));
+        assert(discovery && discovery->count(discovery) == 1);
+        const auto* provider = discovery->get_descriptor(discovery, 0);
+        assert(provider && !std::strcmp(provider->id, "com.hdslave.mist.presets"));
         host.clap_version = CLAP_VERSION;
         host.name = "Panel test";
         host.get_extension = [](const clap_host*, const char* id) -> const void*
@@ -74,7 +83,7 @@ struct Host
                 return &named;
             return !std::strcmp(id, CLAP_EXT_PARAMS) ? &params : nullptr;
         };
-        plug = factory->create_plugin(factory, &host, "com.hdslave.riptide");
+        plug = factory->create_plugin(factory, &host, "com.hdslave.mist");
         assert(plug && plug->init(plug));
         screen = static_cast<const sixteen_plugin_screen_t*>(plug->get_extension(plug, SIXTEEN_EXT_SCREEN));
         transpose = static_cast<const sixteen_plugin_transpose_t*>(plug->get_extension(plug, SIXTEEN_EXT_TRANSPOSE));

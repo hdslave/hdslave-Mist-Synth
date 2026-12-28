@@ -4,13 +4,13 @@ Mist is an eight-voice Super Saw synth for DriftOS on the SP-16. Play sixteen ch
 
 ![Mist's GATE page with the sixteen steps of Blue Hour's Rush pattern](docs/gate.png)
 
-Version **0.7.0** keeps the plug-in ID `com.hdslave.riptide` and loads existing projects. Mist can sit alongside Reverie.
+Version **0.7.0** uses `com.hdslave.mist` for `Mist.clap`. The saved sound format and existing preset keys are unchanged. To open projects from Mist 0.6.6 or earlier, use a DriftOS build with plug-in ID migration. Back up your projects and standalone presets before upgrading.
 
 ## First play
 
 Unzip the download on your computer. On the USB stick you start DriftOS from, open the `Plugins` folder (make it at the root of the stick if there is none) and drag `Mist.clap` and the `Mist` folder into it. If the computer asks, replace the older copies of these two. This guide and the licences are in `Mist/docs/`.
 
-Up to version 0.6.5 the file was called `Plugins/Riptide.clap`. Delete that file if it is still on the stick. Projects and presets find Mist by its plug-in ID and are not affected.
+Up to version 0.6.5 the file was called `Plugins/Riptide.clap`. Delete that file if it is still on the stick. Open a copy of your project and check its sound and automation before saving. Keep the older plug-in with the original project if you still use an older DriftOS build.
 
 Choose **hdslave Mist** on a PLUGIN track. The initial sound matches **Blue Hour**. DriftOS shows **INIT** until you load a preset. Set the project to 138 BPM and play **01 → 02 → 04 → 03** in the Dawn set, one bar per pad. Load **Ion Trail** from the PRESET card for the same chord changes as a plucked arpeggio. **White Caps** plays the chord in triplet stabs.
 
