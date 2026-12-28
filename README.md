@@ -4,7 +4,11 @@ Mist is an eight-voice Super Saw synth for DriftOS on the SP-16. Play sixteen ch
 
 ![Mist's GATE page with the sixteen steps of Blue Hour's Rush pattern](docs/gate.png)
 
-Version **0.7.0** uses `com.hdslave.mist` for `Mist.clap`. The saved sound format and existing preset keys are unchanged. To open projects from Mist 0.6.6 or earlier, use a DriftOS build with plug-in ID migration. Back up your projects and standalone presets before upgrading.
+Version **0.7.0** uses `com.hdslave.mist` for `Mist.clap`. The saved sound format and existing preset keys are unchanged. Back up projects and standalone presets before upgrading.
+
+[Download Mist 0.7.0 for SP-16](https://github.com/hdslave/hdslave-Mist-Synth/releases/download/sp16-v0.7.0/Mist-0.7.0-SP-16.zip) · [Checksum](https://github.com/hdslave/hdslave-Mist-Synth/releases/download/sp16-v0.7.0/Mist-0.7.0-SP-16.sha256) · [Oscillator pad](#shaping-the-oscillators)
+
+**Upgrading from an older project** requires [DriftOS plug-in ID migration](https://github.com/hdslave/DriftOS/commit/72649a1a60a67cca99ad7870d1e2219bd3dfb31e). DriftOS 0.0.7 predates the change. Keep [Mist 0.6.6](https://github.com/hdslave/hdslave-Mist-Synth/releases/tag/sp16-v0.6.6) with those projects if you use that host.
 
 ## First play
 
