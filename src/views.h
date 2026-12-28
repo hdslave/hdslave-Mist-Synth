@@ -1,5 +1,4 @@
-// Pictures of the sound for the ARP, SAW, FILTER, ENV, LFO, ECHO and SPACE pages. Included by screen.cpp after
-// Plate. Each picture stands over the host's knobs that shape it, so the host's names label it.
+// Sound pictures and the shared oscillator pad. Included by screen.cpp after Plate.
 #pragma once
 
 struct Views : Plate
@@ -345,6 +344,122 @@ struct Views : Plate
                 }
             }
         }
+    }
+
+    // The same field serves permanent edits and the momentary XY overlay.
+    // Draw the seven tuning ratios with a common time origin so their
+    // separation is visible even when the instrument is idle.
+    void oscillatorPad(int left, int width, const float* p, uint32_t point)
+    {
+        const int right = left + width;
+        const float det = XY::value(point, detune, p[detune]);
+        const float amount = XY::value(point, morph, p[morph]) * .01f;
+        const int cx = left + XY::insetX + int(std::lround(det * .01f * (width - 1 - 2 * XY::insetX)));
+        const int cy = XY::top + XY::insetY + int(std::lround((1 - amount) * XY::travelY));
+        for (int j = 0; j < height; ++j)
+            std::copy_n(art::glass[j] + left, width, pixels + (top + j) * 780 + left);
+        const Color main = blend(ice, rose, int(amount * 256));
+        for (int i = 1; i < 8; ++i)
+            tint(left + width * i / 8, top, 1, height, lilac, 42);
+        for (int i = 1; i < 4; ++i)
+            tint(left, top + height * i / 4, width, 1, lilac, i == 2 ? 84 : 42);
+        const float gain = 60.f / std::sqrt(.75f + .25f * (1 - amount) * (1 - amount));
+        float trace[XY::width + 1];
+        const float spacing = detuning(det * .01f);
+        for (int i : {0, 4, 1, 5, 2, 6, 3})
+        {
+            const float shift = spacing * SawShape::shift[i];
+            for (int x = 0; x <= width; ++x)
+            {
+                const float time = .28f + (3.f * x / width) * (1 + shift) + 2 * shift;
+                const float ramp = 2 * (time - int(time)) - 1;
+                const float level = ramp * (1 - amount) + std::copysign(.5f * amount, ramp);
+                trace[x] = Screen::motionMiddle - level * gain;
+            }
+            if (i == 3)
+                stroke(trace, left, right, 3.2f, main, 55);
+            stroke(trace, left, right, i == 3 ? 1.35f : .72f, i == 3 ? main : i < 3 ? ice : rose, i == 3 ? 256 : 95);
+        }
+        for (int x = left + 2; x < right - 4; x += 8)
+            tint(x, cy, 4, 1, white, 190);
+        for (int y = top + 2; y < foot - 4; y += 8)
+            tint(cx, y, 1, 4, white, 190);
+        auto label = [&](int x, int y, int w, const char* name, Color color)
+        {
+            tint(x - w / 2, y - 11, w, 22, ink, 221);
+            text(x, y, name, 16, color, w - 6, 1);
+        };
+        label(left + 86, top + 15, 160, "SUPER SQUARE", rose);
+        label(left + 70, foot - 15, 128, "SUPER SAW", ice);
+        label(right - 54, top + 15, 94, "SHAPE", rose);
+        label(right - 61, foot - 15, 108, "DETUNE", ice);
+        sprite(cx - 9, cy - 9, art::pearl);
+        rect(cx - 2, cy - 1, 5, 3, white);
+        rect(cx - 1, cy - 2, 3, 5, white);
+    }
+    void layoutKeys(const float* p)
+    {
+        restore(4 * cell, top, cell, height);
+        for (int i = 0; i < 2; ++i)
+        {
+            const int x = 4 * cell + 5, y = top + 2 + i * 94;
+            const bool on = int(p[layout]) == i;
+            sprite(x, y, on ? art::layoutOn : art::layout);
+            text(x + 60, y + 21, i ? "DISTRIBUTED" : "CLASSIC", 16, on ? ink : white, 113);
+            const int width = int(46 * p[spread] * .01f);
+            for (int j = -3; j <= 3; ++j)
+            {
+                const int offset = i ? j * width / 3 : j == 0 ? 0 : j < 0 ? -width : width;
+                const int xx = x + 60 + offset, yy = y + 54 + (i || !j ? 0 : (std::abs(j) - 2) * 10);
+                rect(xx - 3, yy - 3, 7, 7, on ? ink : !j ? white : j < 0 ? ice : rose);
+            }
+        }
+    }
+    void amountView(const float* p, int page, int column)
+    {
+        window(column, 1);
+        const Id id = control(page, column, 0);
+        const int x = column * cell, mid = x + cell / 2;
+        const bool routed = page == modPage && column < 4;
+        const Id source = column < 2 ? shape1 : shape2;
+        const Color color = routed ? (column % 2 ? rose : ice) : lilac;
+        text(mid, top + 17,
+             routed       ? (column < 2 ? "LFO 1" : "LFO 2")
+             : id == fine ? "FINE"
+                          : "SINE FM",
+             18, color, 115);
+        text(mid, top + 40,
+             routed          ? (column % 2 ? "SHAPE" : "DETUNE")
+             : id == fmRate  ? "RATE"
+             : id == fmDepth ? "DEPTH"
+                             : "CENTS",
+             14, white, 115, 1);
+        float trace[cell];
+        const float value = spot(id, p[id]);
+        const int middle = top + 111, range = 46;
+        tint(x + 9, middle, cell - 18, 1, lilac, 125);
+        for (int j = 0; j <= cell - 20; ++j)
+        {
+            const float unit = float(j) / (cell - 20);
+            const int kind = int(p[source]);
+            const float v = routed       ? wave(kind, cycles(kind) * unit, source) * p[id] * .01f
+                            : id == fine ? (2 * value - 1)
+                                         : std::sin(6.2831853f * unit * (1 + 5 * spot(fmRate, p[fmRate]))) *
+                                               (id == fmDepth ? value : .85f);
+            trace[j] = middle - range * v;
+        }
+        stroke(trace, x + 10, x + cell - 10, 1.25f, color, 256);
+        if (id == fine)
+            bead(mid, middle - range * (2 * value - 1), x + 3, x + cell - 3);
+        else
+        {
+            tint(x + 16, foot - 24, cell - 32, 3, lilac, 92);
+            const int start = x + 16 + (routed ? (cell - 32) / 2 : 0);
+            const int end = x + 16 + int((cell - 32) * value);
+            rect(std::min(start, end), foot - 24, std::abs(end - start), 3, color);
+            sprite(end - 9, foot - 32, art::pearl);
+        }
+        grip(column);
     }
 
     // One upright light per saw. Its place is its detuning, its height its loudness.
@@ -740,19 +855,23 @@ struct Views : Plate
         static constexpr Group stages[] = {{0, 4, 0xf}, {4, 2, 0x30}};
         static constexpr Group waves[] = {{0, 1, 1}, {1, 1, 2}, {2, 1, 5}, {3, 1, 9}, {4, 1, 0x11}, {5, 1, 0x21}};
         static constexpr Group delays[] = {{0, 1, 1}, {1, 1, 2}, {2, 3, 0x1c}, {5, 1, 0x20}};
+        static constexpr Group oscillator[] = {{0, 4, 3}, {4, 1, 0x18}, {5, 1, 0x20}};
+        static constexpr Group modulation[] = {{0, 1, 1}, {1, 1, 2}, {2, 1, 4}, {3, 1, 8}, {4, 1, 16}, {5, 1, 48}};
         static constexpr Group spaces[] = {{0, 1, 5}, {1, 1, 2}, {2, 1, 4}, {3, 3, 0x38}};
         auto pick = [&](const auto& set)
         {
             out = set;
             return int(std::size(set));
         };
-        return page == 2    ? pick(rolls)
-               : page == 5  ? pick(stack)
-               : page == 6  ? pick(tone)
-               : page == 7  ? pick(stages)
-               : page <= 9  ? pick(waves)
-               : page == 10 ? pick(delays)
-                            : pick(spaces);
+        return page == 2           ? pick(rolls)
+               : page == 5         ? pick(stack)
+               : page == 6         ? pick(tone)
+               : page == 7         ? pick(stages)
+               : page <= 9         ? pick(waves)
+               : page == 10        ? pick(delays)
+               : page == shapePage ? pick(oscillator)
+               : page == modPage   ? pick(modulation)
+                                   : pick(spaces);
     }
     void picture(const float* p, int page, int column, int notes, int cursor)
     {
@@ -764,6 +883,17 @@ struct Views : Plate
             grip(2, true);
             for (int i = 3; i < 6; ++i)
                 grip(i);
+            break;
+        case shapePage:
+            if (column == 0)
+                oscillatorPad(0, Screen::padWidth, p, 0);
+            else if (column == 4)
+                layoutKeys(p);
+            else
+                amountView(p, page, column);
+            break;
+        case modPage:
+            amountView(p, page, column);
             break;
         case 5:
             column == 0 ? saws(p) : column == 2 ? field(p) : column == 3 ? bass(p) : level(p);

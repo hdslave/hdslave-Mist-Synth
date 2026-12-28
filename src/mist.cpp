@@ -19,8 +19,8 @@ const clap_plugin_descriptor descriptor{
     "",
     "",
     "",
-    "0.6.6",
-    "Eight-voice trance synthesizer with chord pads, step gate, arpeggiator and stereo saw stacks",
+    "0.7.0",
+    "Eight-voice trance synthesizer with chord pads, step gate, arpeggiator and morphing stereo stacks",
     features};
 // A sound can change oscillator or filter settings abruptly while the old
 // release and effects tails still ring. Match the previous output at the
@@ -202,29 +202,22 @@ Plugin& of(const clap_plugin* p)
 {
     return *static_cast<Plugin*>(p->plugin_data);
 }
-// The ranges nest. When several loads reach the same block, the widest one covers them all.
-struct PatchRange
+// A preset includes the gate steps between the two banks of tone parameters.
+constexpr bool loadedBy(uint32_t jobs, unsigned id)
 {
-    unsigned first, end;
-};
-constexpr PatchRange patchRange(uint32_t jobs)
-{
-    if (jobs & Plugin::loadState)
-        return {0, paramCount};
-    if (jobs & Plugin::loadPreset)
-        return {pattern, paramCount};
-    return {toneFirst, toneEnd};
+    return (jobs & Plugin::loadState) || ((jobs & Plugin::loadPreset) && id >= pattern) || toneParam(id);
 }
 void applyPatch(Plugin& p, const float* v, Plugin::Work scope)
 {
-    const auto [first, end] = patchRange(scope);
     p.clearXY();
     // A finger still on a setting must not pull the new sound back to the old one. On a pad it plays on.
     if (p.screen.drag != -3)
         p.screen.drag = -1;
-    const bool remap = first == bank && p.values[bank] != v[bank];
-    for (unsigned i = first; i < end; ++i)
+    const bool remap = loadedBy(scope, bank) && p.values[bank] != v[bank];
+    for (unsigned i = 0; i < paramCount; ++i)
     {
+        if (!loadedBy(scope, i))
+            continue;
         p.values[i] = v[i];
         p.changed[i] = false;
     }
@@ -406,8 +399,7 @@ void apply(Plugin& p, const clap_output_events* out)
     {
         // A full output queue can leave a panel edit mid-gesture. Drop a superseded value,
         // but still close a gesture whose BEGIN reached the host.
-        const auto [first, end] = patchRange(jobs);
-        if (p.sending >= 0 && unsigned(p.sending) >= first && unsigned(p.sending) < end)
+        if (p.sending >= 0 && loadedBy(jobs, unsigned(p.sending)))
         {
             if (p.phase == 0)
                 p.sending = -1;
@@ -904,7 +896,7 @@ void chooseTone(Plugin& p, int index)
     p.screen.list = false;
     p.screen.help = false;
     const auto& tone = factoryPatches[index];
-    if (!std::equal(tone.begin() + toneFirst, tone.begin() + toneEnd, p.values + toneFirst))
+    if (!sameTone(tone.data(), p.values))
     {
         applyPatch(p, tone.data(), Plugin::loadTone);
         p.mark();
@@ -974,6 +966,14 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
             p.draw();
             return true;
         }
+        if (!s.list && !s.xy.open && y < Screen::header &&
+            (std::abs(x - Screen::shapeX) < 65 || std::abs(x - Screen::modX) < 65))
+        {
+            s.page = x < (Screen::shapeX + Screen::modX) / 2 ? shapePage : modPage;
+            p.suggest();
+            p.draw();
+            return true;
+        }
         if (!s.list && y < Screen::header && std::abs(x - Screen::helpX) < Screen::helpWidth / 2 + 8)
         {
             s.help = !s.help;
@@ -991,8 +991,8 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
             return true; // The glass also accepts a stroke away from the controls.
         if (s.list)
         {
-            // Three rows leave one line of pixels over at the bottom.
-            int index = std::min(2, (y - Screen::header) / Screen::toneRow) * 4 + x * 4 / 780;
+            // The trailing pixels belong to the bottom row.
+            int index = std::min(3, (y - Screen::header) / Screen::toneRow) * 4 + x * 4 / 780;
             chooseTone(p, index);
             return true;
         }
@@ -1001,7 +1001,7 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
             if (x < XY::left)
             {
                 int row = (y - XY::top) / XY::row;
-                if (row >= 3)
+                if (row >= 4)
                 {
                     s.xy.hold = !s.xy.hold;
                     if (!s.xy.hold)
@@ -1024,6 +1024,14 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
             s.page = x / 65;
             p.suggest();
             p.draw();
+            return true;
+        }
+        else if (s.page == shapePage && x < Screen::padWidth)
+            s.drag = -5;
+        else if (s.page == shapePage && x / Screen::cell == 4)
+        {
+            if (p.change(layout, y < Screen::motionMiddle ? 0.f : 1.f))
+                p.edited();
             return true;
         }
         else if (Screen::pictures(s.page))
@@ -1063,6 +1071,14 @@ bool touchScreen(const void* plugin, int32_t phase, int32_t x, int32_t y)
         }
         else
             s.drag = -3;
+    }
+    if (s.drag == -5)
+    {
+        const bool horizontal = p.change(detune, XY::padDetune(x, Screen::padWidth));
+        const bool vertical = p.change(morph, XY::padShape(y - Screen::header));
+        if (horizontal || vertical)
+            p.edited();
+        return true;
     }
     if (s.drag == -4)
     {

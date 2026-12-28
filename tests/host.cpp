@@ -521,10 +521,16 @@ struct Host
         screen->on_open(plug, 780, 285);
         event(CLAP_EVENT_NOTE_ON, 60);
         play(17400);
-        const char* names[] = {"gate",   "pulse", "arp",  "pads", "play", "saw",
-                               "filter", "env",   "lfo1", "lfo2", "echo", "space"};
+        const char* names[] = {"gate", "pulse", "arp",  "pads", "play",  "saw",   "filter",
+                               "env",  "lfo1",  "lfo2", "echo", "space", "shape", "mod"};
         static_assert(std::size(names) == pageCount);
-        auto page = [&](int i) { tap(65 * i + 32, 265); };
+        auto page = [&](int i)
+        {
+            if (i < tabCount)
+                tap(65 * i + 32, 265);
+            else
+                tap(i == shapePage ? 364 : 502, 25);
+        };
         for (int i = 0; i < pageCount; ++i)
         {
             page(i);
@@ -560,11 +566,42 @@ struct Host
         sound(2);
         assert(picture() == pads);
         sound(0);
-        // The header holds no control between the logo and XY.
+        // The logo and voice lights remain safe places to start a ripple.
         page(0);
-        for (int x = 4; x < 570; x += 20)
+        for (int x = 4; x < 290; x += 20)
             tap(x, 25);
         assert(picture() == gate);
+        page(shapePage);
+        const int beforeShape = changed;
+        assert(screen->touch(plug, 0, 0, 243));
+        assert(value(detune) == 0 && value(morph) == 0);
+        assert(screen->touch(plug, 1, 519, 50));
+        assert(screen->touch(plug, 2, 519, 50));
+        assert(value(detune) == 100 && value(morph) == 100);
+        play(64);
+        assert(changed == beforeShape + 2);
+        tap(585, 194);
+        assert(value(layout) == 1);
+        tap(585, 91);
+        assert(value(layout) == 0);
+        tap(348, 175);
+        assert(std::abs(value(detune) - 68) < .1 && std::abs(value(morph) - 27) < .3);
+        sound(13);
+        assert(value(detune) == 68 && value(morph) == 27 && value(layout) == 1);
+        picture("shape-glass");
+        sound(0);
+        page(modPage);
+        for (int i = 0; i < 6; ++i)
+        {
+            auto id = control(modPage, i, 0);
+            auto was = value(id);
+            assert(screen->touch(plug, 0, 65 + i * 130, 186));
+            assert(screen->touch(plug, 1, 65 + i * 130, 106));
+            assert(screen->touch(plug, 2, 65 + i * 130, 106));
+            assert(value(id) > was);
+        }
+        picture("mod-active");
+        sound(0);
         gestures(page);
         // Repeat at half size, including the column boundaries and last preset.
         screen->on_close(plug);
@@ -574,10 +611,10 @@ struct Host
         assert(value(subWave) == 2);
         assert(screen->selector_push(plug));
         tap(389, 141);
-        assert(value(detune) == 72 && value(spread) == 98);
+        assert(value(detune) == 53 && value(spread) == 99 && value(morph) == 78);
         screen->on_close(plug);
         screen->on_open(plug, 780, 285);
-        // Three rows of sounds leave one line of pixels over. It belongs to the last row.
+        // Four rows of sounds leave three lines of pixels over. It belongs to the last row.
         for (int i = 0; i < 4; ++i)
         {
             assert(screen->selector_push(plug));
@@ -585,16 +622,16 @@ struct Host
             Patch chosen, now;
             for (int k = 0; k < int(paramCount); ++k)
                 chosen[k] = now[k] = value(Id(k));
-            toneOf(presetTable[8 + i], chosen.data());
+            toneOf(presetTable[12 + i], chosen.data());
             assert(chosen == now);
             for (int k = 0; k < i; ++k)
             {
-                toneOf(presetTable[8 + k], chosen.data());
+                toneOf(presetTable[12 + k], chosen.data());
                 assert(chosen != now);
             }
         }
         // Every edit repaints its pictures and nothing else goes stale.
-        for (int i : {2, 5, 6, 7, 8, 9, 10, 11})
+        for (int i : {2, 5, 6, 7, 8, 9, 10, 11, shapePage, modPage})
         {
             sound(1);
             page(i);
@@ -611,7 +648,11 @@ struct Host
                         tap(740, 25);
                         picture();
                         tap(740, 25);
-                        assert(shown == picture());
+                        auto fresh = picture();
+                        if (shown != fresh)
+                            fprintf(stderr, "Page %d column %d value %f first stale pixel %td\n", i, k, v,
+                                    std::mismatch(shown.begin(), shown.end(), fresh.begin()).first - shown.begin());
+                        assert(shown == fresh);
                     }
             }
         }
@@ -632,7 +673,7 @@ struct Host
         // Several settings may move between two frames, by automation or by a bead that holds a pair.
         unsigned dice = 1;
         auto roll = [&](int n) { return int((dice = dice * 1103515245u + 12345u) >> 16) % n; };
-        for (int i : {2, 5, 6, 7, 8, 9, 10, 11})
+        for (int i : {2, 5, 6, 7, 8, 9, 10, 11, shapePage, modPage})
         {
             const int column = roll(6);
             page(i);
@@ -761,7 +802,8 @@ struct Host
         sound(0);
         update(retained, 1);
         puts("PASSED retained surface, partial rectangles, single-region fallback and full refresh");
-        puts("PASSED twelve pages, selector, scaled touches, picture gestures, both gate banks and playback redraws");
+        puts("PASSED fourteen pages, selector, scaled touches, picture gestures, both gate banks and playback "
+             "redraws");
         tap(29, 217);
         play(64);
         assert(value(pattern) == 8 && value(step0) == 0 && changed >= 2);
@@ -811,7 +853,7 @@ struct Host
         assert(screen->selector_push(plug));
         auto lit = picture();
         auto shown = lit;
-        constexpr unsigned tile = 195 * 78;
+        constexpr unsigned tile = 195 * 58;
         set(cutoff, 51);
         assert(update(shown, SIXTEEN_SCREEN_MAX_DIRTY, true) <= tile && shown != lit);
         set(cutoff, 52);
@@ -838,7 +880,7 @@ struct Host
         assert(value(pattern) == 8 && value(step0) == 0 && changed >= events + 2);
         sound(0);
         for (int i = 0; i < int(paramCount); ++i) // Every setting outside the tone away from its default.
-            if (i < int(detune) || i > int(shimmer))
+            if (i < int(detune) || (i >= int(step0) && i < int(morph)))
                 set(Id(i), paramTable[i].def == paramTable[i].max ? paramTable[i].min : paramTable[i].max);
         const Patch setup = all();
         for (int i = 1; i <= presetCount; ++i)
@@ -849,11 +891,12 @@ struct Host
             else
             {
                 assert(screen->selector_push(plug));
-                tap(97 + index % 4 * 195, 90 + index / 4 * 78);
+                tap(97 + index % 4 * 195, 79 + index / 4 * 58);
             }
             Patch expected = setup, factory{};
             presetValuesOf(presetTable[index], factory.data());
             std::copy(factory.begin() + detune, factory.begin() + shimmer + 1, expected.begin() + detune);
+            std::copy(factory.begin() + morph, factory.end(), expected.begin() + morph);
             assert(all() == expected && marks == edits + 1 && rescans == scans + 1 && presets == named);
         }
         // A project opens on its tone, whatever its pads and gate, so the selector goes on from there.
@@ -870,12 +913,13 @@ struct Host
         const auto custom = saved();
         assert(screen->selector_turn(plug, 1) && value(cutoff) == 73);
         set(cutoff, 51);
-        assert(screen->selector_turn(plug, -1) && value(cutoff) == 80);
+        assert(screen->selector_turn(plug, -1) && value(cutoff) == 76);
         assert(restore(custom) && screen->selector_turn(plug, 1) && value(cutoff) == 73);
-        assert(restore(custom) && screen->selector_turn(plug, -1) && value(cutoff) == 80);
+        assert(restore(custom) && screen->selector_turn(plug, -1) && value(cutoff) == 76);
         // Host edits can also bring back an exact tone without ever selecting its tile.
-        for (unsigned i = toneFirst; i < toneEnd; ++i)
-            set(Id(i), paramTable[i].def);
+        for (unsigned i = detune; i < paramCount; ++i)
+            if (toneParam(i))
+                set(Id(i), paramTable[i].def);
         assert(screen->selector_turn(plug, 1) && value(cutoff) == 44);
         const int named = presets;
         sound(1);
@@ -986,8 +1030,21 @@ struct Host
         assert(value(pattern) == 0);
         assert(restore(bytes));
         assert(value(pattern) == 8 && value(step0) == 0);
+        auto legacy = bytes;
+        const uint32_t count = 92;
+        legacy.resize(12 + count * 8);
+        std::memcpy(legacy.data() + 8, &count, sizeof(count));
+        sound(14);
+        set(fine, -34);
+        const auto fmPatch = saved();
+        assert(restore(legacy) && value(pattern) == 8 && value(step0) == 0);
+        for (unsigned id = morph; id < paramCount; ++id)
+            assert(value(Id(id)) == paramTable[id].def);
+        assert(restore(fmPatch) && saved() == fmPatch && value(fine) == -34 && value(fmDepth) == 93);
+        assert(restore(bytes));
         bytes.pop_back();
         assert(!restore(bytes));
+        puts("PASSED 92-parameter legacy recall, default bypass and extended state round trip");
         set(bank, 0);
         set(original, 14);
         sound(0);
@@ -1056,12 +1113,22 @@ struct Host
         stack();
         bool cache = scene == "cache";
         const bool xyHit = scene == "xyhit";
-        const bool xy = scene == "xy" || scene == "xyarp" || scene == "xytone";
+        const bool xy =
+            scene == "xy" || scene == "xyarp" || scene == "xytone" || scene == "xyshape" || scene == "xyfm";
         if (xy || xyHit)
         {
             tap(640, 25);
             if (scene == "xyarp" || scene == "xytone")
-                tap(60, scene == "xyarp" ? 137 : 195);
+                tap(60, scene == "xyarp" ? 120 : 167);
+            if (scene == "xyshape" || scene == "xyfm")
+            {
+                tap(60, 214);
+                set(layout, 1);
+                set(morph1, 38);
+                set(detune2, -22);
+                if (scene == "xyfm")
+                    set(fmDepth, 142);
+            }
         }
         bool split = scene == "split";
         if (scene == "pad")
@@ -1593,6 +1660,98 @@ void stackTest()
     puts("PASSED original saw mix, raw wraps, independent phases, tuning and mono fold");
 }
 
+static void morphTest()
+{
+    auto patch = factoryPatches[0];
+    uint32_t seed = 17;
+    Saw original;
+    original.restart(seed);
+    uint32_t offsets[tickSize];
+    for (int i = 0; i < tickSize; ++i)
+        offsets[i] = uint32_t((i - 7) * 320001);
+    for (float amount : {0.f, 27.f, 100.f})
+        for (int subType : {0, 1, 2})
+        {
+            patch[morph] = amount;
+            patch[subWave] = subType;
+            patch[sub] = 55;
+            Stereo ref[tickSize], wide[tickSize];
+            for (int distributed : {0, 1})
+            {
+                patch[layout] = distributed;
+                SawShape s;
+                s.update(patch.data());
+                Saw a = original;
+                a.tune(440, 44100, s);
+                auto& samples = distributed ? wide : ref;
+                a.generate(samples, tickSize, s, offsets);
+                // Independent raw phase and stereo reference, including negative FM.
+                auto phases = original;
+                for (int j = 0; j < tickSize; ++j)
+                {
+                    float mid = 0, side = 0;
+                    for (int i = 0; i < 8; ++i)
+                    {
+                        phases.phase[i] += a.delta[i] + (i == 7 ? 0 : offsets[j]);
+                        float v = int32_t(phases.phase[i]) * 0x1p-31f;
+                        if (i == 7)
+                        {
+                            if (subType == 1)
+                                v = std::copysign(.72f, v);
+                            if (subType == 2)
+                                v = 1 - 2 * std::abs(v);
+                            mid += v * s.low;
+                            continue;
+                        }
+                        const float m = amount * .01f;
+                        v = ((1 - m) * v + std::copysign(.5f * m, v)) / std::sqrt(1 - .5f * m + .25f * m * m);
+                        mid += v * (i == 3 ? s.center : s.side);
+                        if (i != 3)
+                            side += v * s.stereo * (i < 3 ? 1 : -1) * (distributed ? (3 - i % 4) / 3.f : 1);
+                    }
+                    assert(std::abs(samples[j][0] - mid - side) < 2e-6f &&
+                           std::abs(samples[j][1] - mid + side) < 2e-6f);
+                    if (distributed)
+                        assert(std::abs(wide[j][0] + wide[j][1] - ref[j][0] - ref[j][1]) < 2e-6f);
+                }
+                assert(!std::memcmp(a.phase, phases.phase, sizeof(a.phase)));
+            }
+            assert(std::memcmp(wide, ref, sizeof(wide)));
+        }
+    Engine e;
+    e.prepare(44100);
+    e.p = factoryPatches[0];
+    e.p[shape1] = 2;
+    e.p[shape2] = 0; // +1 and -1 at beat zero
+    e.p[morph] = 55;
+    e.p[detune] = 40;
+    e.p[fine] = 75;
+    e.p[morph1] = 10;
+    e.p[morph2] = -15;
+    e.p[detune1] = -11;
+    e.p[detune2] = 6;
+    e.controlTick();
+    auto expected = e.p;
+    expected[morph] = 80;
+    expected[detune] = 23;
+    SawShape s;
+    s.update(expected.data());
+    assert(std::abs(e.mod.pitch - .75f) < 1e-6f);
+    assert(e.mod.shape.square == s.square && e.mod.shape.ratio[0] == s.ratio[0]);
+    for (unsigned id = morph; id < paramCount; ++id)
+        e.set(id, paramTable[id].max);
+    for (int j = 0; j < 480; ++j)
+        e.controlTick();
+    assert(e.mod.shape.distribution == 1 && !e.smoothing);
+    for (unsigned id = morph; id < paramCount; ++id)
+        e.set(id, paramTable[id].def);
+    for (int j = 0; j < 480; ++j)
+        e.controlTick();
+    assert(!e.smoothing && !e.mod.shape.square && !e.mod.shape.distribution && !e.shapeMoving && !e.smooth[fmDepth] &&
+           !e.mod.pitch);
+    puts("PASSED seven morphing waves, both layouts, mono, FM, isolated sub, fine tune and bipolar routes");
+}
+
 // Removing the last live slot must keep earlier notes reachable, even
 // after a hole is reused or the oldest group is stolen at capacity.
 void heldTest()
@@ -1636,13 +1795,20 @@ static void xyTest(const char* path)
     touch.tap(740, 25);
     touch.picture("guide-xy");
     touch.tap(342, 218);
-    touch.tap(59, 137);
+    touch.tap(59, 120);
     touch.picture("xy-arp");
-    touch.tap(59, 195);
+    touch.tap(59, 167);
     touch.picture("xy-tone");
+    touch.tap(59, 214);
+    touch.picture("xy-shape");
     touch.tap(59, 260);
     touch.picture("xy-hold");
+    const auto initial = touch.saved();
+    touch.tap(563, 175);
+    assert(touch.saved() == initial);
+    touch.picture("xy-glass");
     touch.tap(59, 260);
+    assert(touch.saved() == initial);
     auto gesture = [&](int phase, int x, int y) { assert(touch.screen->touch(touch.plug, phase, x, y)); };
     auto compare = [&](int n)
     {
@@ -1650,7 +1816,7 @@ static void xyTest(const char* path)
         manual.play(n);
         assert(touch.l == manual.l && touch.r == manual.r);
     };
-    for (int mode = 0; mode < 3; ++mode)
+    for (int mode = 0; mode < 4; ++mode)
     {
         for (auto* h : {&touch, &manual})
         {
@@ -1659,7 +1825,7 @@ static void xyTest(const char* path)
             h->event(CLAP_EVENT_NOTE_ON, 60);
         }
         compare(2000);
-        touch.tap(60, 79 + mode * 58);
+        touch.tap(60, 73 + mode * 47);
         if (mode == 1)
             touch.tap(60, 260);
         auto image = touch.picture();
@@ -1669,19 +1835,25 @@ static void xyTest(const char* path)
             int x = 175 + i * 110, y = 243 - i * 38;
             gesture(i ? 1 : 0, x, y);
             float up = float(243 - y) / 193;
-            if (mode != 2)
+            if (mode < 2)
             {
                 manual.set(arp, 3);
                 manual.set(arpDiv, rates[i]);
             }
+            else if (mode == 3)
+                manual.set(detune, 100.f * (x - 134) / 631);
             else
                 manual.set(detune, 100.f * (x - 120) / 659);
             if (mode == 1)
                 manual.set(arpWidth, 8 + 92 * up);
+            else if (mode == 3)
+                manual.set(morph, 100.f * std::clamp(209 - y, 0, 125) / 125);
             else
                 manual.set(cutoff, 18 + 82 * up);
             compare(5003);
             touch.update(image, i % 2 ? 16 : 1);
+            if (mode == 3 && i == 4)
+                touch.picture("xy-sweep");
             if (!i && !mode)
             {
                 gesture(1, 232, y); // Stay on 1/4 when wavering at the border.
@@ -1690,21 +1862,21 @@ static void xyTest(const char* path)
         }
         assert(touch.value(arp) == (mode == 1 ? 3 : 0) && touch.value(arpDiv) == 2);
         if (mode != 1)
-            touch.set(cutoff, 41);
+            touch.set(mode == 3 ? morph : cutoff, 41);
         gesture(2, 725, 73);
         if (mode == 1)
         {
             compare(12000); // HOLD keeps both axes after lift.
             touch.tap(60, 260);
         }
-        for (Id id : {arp, arpDiv, arpWidth, cutoff, detune})
+        for (Id id : {arp, arpDiv, arpWidth, cutoff, detune, morph})
             manual.set(id, touch.value(id));
         compare(15000);
         assert(!touch.changed);
     }
     touch.tap(640, 25);
     touch.screen->on_close(touch.plug);
-    puts("PASSED XY rate lanes, detune, cutoff, arp length, hysteresis, release, Hold and automation restore");
+    puts("PASSED XY shape, rate lanes, detune, cutoff, arp length, hysteresis, release, Hold and automation restore");
 }
 // Key 60 is chord 1 and key 61 chord 2. The host's track transpose has to move the chord itself, for every
 // voice that starts after the call and none that started before it.
@@ -1891,6 +2063,7 @@ int main(int argc, char** argv)
     heldTest();
     transposeTest(argv[1]);
     stackTest();
+    morphTest();
     rampTest();
     rhythmsTest();
     transitionTests();
@@ -1923,7 +2096,7 @@ int main(int argc, char** argv)
                 printf("Mismatch block %d first %d max %g\n", n, first, err);
                 assert(false);
             }
-        if (i == 1 || i == 0)
+        if (i == 1 || i == 0 || i >= 12)
             assert(h.passage(i, 1) == h64);
     }
     h.reset();

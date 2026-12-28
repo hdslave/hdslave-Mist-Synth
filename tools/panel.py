@@ -175,6 +175,7 @@ def glass(root, f):
             c = mix(pool.getpixel((x,y+53))[:3], (9, 6, 39), dark)
             pane.putpixel((x,y), (*mix(c, (120, 110, 214), .10*max(0, 1-y/46)**2), 255))
     emit(f, 'glass', pane)
+    pane.save(root/'build'/'glass.png')  # Same background under the interactive guide's traces.
     f.write('struct Shoulder { int edge, outside; };\nconstexpr Shoulder shoulder[11][11] = {\n')
     for y in range(11):
         f.write('{')
@@ -192,8 +193,8 @@ def generate(root, f):
                              ('bead','gel.png',(31,31)), ('pearl','gel.png',(19,19))]:
         with Image.open(root/'assets'/file) as src:
             emit(f, name, src.convert('RGBA').resize(size, Image.Resampling.LANCZOS))
-    for key, w, h in [('step',38,42), ('pad',91,92), ('tab',63,38), ('patch',185,72),
-                      ('mode',100,55), ('wide',120,40), ('small',60,40),
+    for key, w, h in [('step',38,42), ('pad',91,92), ('tab',63,38), ('patch',185,54),
+                      ('mode',100,44), ('layout',120,88), ('wide',120,40), ('small',60,40),
                       ('choice',124,43), ('third',124,60), ('half',61,43), ('tall',40,60), ('cell',40,35)]:
         emit(f, key, button(w, h, tab=key=='tab'))
         emit(f, key+'On', button(w, h, lit=True, tab=key=='tab'))

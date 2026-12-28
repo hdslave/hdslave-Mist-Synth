@@ -32,6 +32,7 @@ inline constexpr const char* moodStyles[] = {"Original", "Trance 8"};
 inline constexpr const char* banks[] = {"Original", "Factory", "Mood"};
 inline constexpr const char* modes[] = {"Chords", "Keys"};
 inline constexpr const char* onOff[] = {"Off", "On"};
+inline constexpr const char* layouts[] = {"Classic", "Distributed"};
 inline constexpr const char* subWaves[] = {"Saw", "Square", "Triangle"};
 inline constexpr const char* filters[] = {"LP 12", "LP 24", "BP 12", "HP 12"};
 inline constexpr const char* waves[] = {"Triangle", "Saw", "Square", "Random"};
@@ -124,7 +125,17 @@ enum Id : uint32_t
     tail,
     shimmer,
     step0,
-    paramCount = step0 + 16
+    // Preserve every gate step ID in projects from 0.6.6 and earlier.
+    morph = step0 + 16,
+    layout,
+    fine,
+    detune1,
+    morph1,
+    detune2,
+    morph2,
+    fmRate,
+    fmDepth,
+    paramCount
 };
 enum class Kind
 {
@@ -244,8 +255,20 @@ inline constexpr auto paramTable = []
     m = "User gate";
     for (int i = 0; i < 16; ++i)
         integer(step0 + i, stepNames[i], rhythms[0][i] - '0', 0, 3);
+    m = "Oscillator";
+    num(morph, "Shape", 0);
+    sel(layout, "Layout", 0, 2, layouts);
+    num(fine, "Fine", 0, -100, 100, " ct");
+    m = "Oscillator modulation";
+    num(detune1, "Detune 1", 0, -100);
+    num(morph1, "Shape 1", 0, -100);
+    num(detune2, "Detune 2", 0, -100);
+    num(morph2, "Shape 2", 0, -100);
+    num(fmRate, "FM Rate", 110, 20, 2000, " Hz");
+    num(fmDepth, "FM Depth", 0, 0, 400, " Hz");
     return t;
 }();
+static_assert(step0 == 76 && morph == 92);
 using Patch = std::array<float, paramCount>;
 inline int paramIndex(uint32_t id)
 {
@@ -294,7 +317,9 @@ struct Page
 };
 inline constexpr Page pages[] = {{"GATE", pattern}, {"PULSE", steps},  {"ARP", arp},       {"PADS", bank},
                                  {"PLAY", strum},   {"SAW", detune},   {"FILTER", filter}, {"ENV", attack},
-                                 {"LFO 1", shape1}, {"LFO 2", shape2}, {"ECHO", chorus},   {"SPACE", phaseMix}};
+                                 {"LFO 1", shape1}, {"LFO 2", shape2}, {"ECHO", chorus},   {"SPACE", phaseMix},
+                                 {"SHAPE", morph},  {"MOD", detune1}};
+constexpr int tabCount = 12, shapePage = tabCount, modPage = shapePage + 1;
 constexpr int pageCount = int(std::size(pages));
 // Where a setting stands between its ends on the panel. Long times would crowd the short ones into a corner.
 inline bool timed(Id id)
@@ -317,6 +342,11 @@ inline float valueAt(Id id, float u)
 }
 inline Id control(int page, int slot, int selectedBank)
 {
+    if (page == shapePage)
+    {
+        constexpr Id ids[] = {detune, morph, mix, spread, layout, fine};
+        return ids[slot];
+    }
     if (pages[page].first == bank)
     {
         const Id ids[] = {bank,

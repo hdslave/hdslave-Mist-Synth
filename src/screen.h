@@ -12,7 +12,9 @@ struct Screen
     static constexpr int header = 50, tabs = 244;
     static constexpr int body = tabs - header - 1;
     static constexpr int padRow = body / 2;
-    static constexpr int toneRow = (285 - header) / 3;
+    static constexpr int toneRow = (285 - header) / 4;
+    static constexpr int shapeX = 364, modX = 502;
+    static constexpr int padWidth = 4 * 130;
     // A gate step: three level slots, one above the other, over its numbered key. Offsets from the header.
     static constexpr int slotTop = 16, slotPitch = 44, keyTop = 144;
     static constexpr int pitch = 42;

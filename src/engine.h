@@ -78,9 +78,13 @@ struct Engine
     uint32_t arpOwner = 0;
     bool playing = false, clockDirty = true, primed = false, arpOpen = false;
     int untilTick = 0;
-    // Each moving control owns one bit, from Detune up to the gate steps.
-    static_assert(step0 - detune <= 64);
-    static constexpr uint64_t shapeMask = (uint64_t(1) << (subWave - detune + 1)) - 1;
+    // Pack both sound ranges into one mask, skipping the 16 gate steps.
+    static constexpr unsigned oldControls = step0 - detune;
+    static_assert(oldControls + paramCount - morph <= 64);
+    static constexpr uint64_t shapeMask =
+        ((uint64_t(1) << (subWave - detune + 1)) - 1) | (uint64_t(3) << oldControls);
+    uint32_t fmPhase = 0;
+    bool shapeMoving = false;
     uint64_t smoothing = 0;
     bool asleep = true;
     unsigned quietFrames = 0;
@@ -121,6 +125,8 @@ struct Engine
         tickPeak = 0;
         beat = 0;
         untilTick = 0;
+        shapeMoving = false;
+        fmPhase = 0;
         lastArp = -1;
         mod = {};
         phaser.reset();
@@ -187,7 +193,9 @@ struct Engine
         if (p[id] == value)
             return;
         p[id] = value;
-        if (id >= detune && id < step0)
+        if (id >= morph)
+            smoothing |= uint64_t(1) << (oldControls + id - morph);
+        else if (id >= detune && id < step0)
             smoothing |= uint64_t(1) << (id - detune);
         if (id == division || id == swing || id == arpDiv || id == arpSwing)
             clockDirty = true;
@@ -412,6 +420,8 @@ struct Engine
         delay.reset();
         hall.reset();
         untilTick = 0;
+        shapeMoving = false;
+        fmPhase = 0;
     }
     void controller(int cc, int v, int ch)
     {
@@ -524,25 +534,28 @@ struct Engine
             primed = true;
             smoothing = 0;
         }
-        // Visit only moving controls in parameter order. Retire each ramp
-        // on the same float equality used by the full scan, without snapping.
+        // Preserve the original ramp arithmetic for the released controls.
+        // Crossfade the two stereo layouts instead of jumping between their gains.
         for (auto mask = smoothing; mask; mask &= mask - 1)
         {
-            const unsigned i = detune + __builtin_ctzll(mask);
+            const unsigned bit = __builtin_ctzll(mask);
+            const unsigned i = bit < oldControls ? detune + bit : morph + bit - oldControls;
             const float old = smooth[i];
-            smooth[i] = paramTable[i].kind == Kind::continuous ? old + (p[i] - old) * factor : p[i];
-            if (old == smooth[i])
+            smooth[i] = (paramTable[i].kind == Kind::continuous || i == layout) ? old + (p[i] - old) * factor : p[i];
+            // Settle new controls to exact bypass, including a return from a held XY point.
+            if (i >= morph && (old == smooth[i] || std::abs(smooth[i] - p[i]) < .0001f))
+                smooth[i] = p[i];
+            if (old == smooth[i] || (i >= morph && smooth[i] == p[i]))
                 smoothing &= ~(mask & -mask);
         }
         auto& s = smooth;
         mod.tone = mod.pan = 0;
         mod.gain = 1;
-        if (updateShape)
-            mod.shape.update(s.data());
+        float detuneMotion = 0, morphMotion = 0;
 #if defined(__arm__) && defined(__ARM_NEON)
         mod.envelopes(s.data(), rate);
 #endif
-        mod.pitch = bend * 2;
+        mod.pitch = bend * 2 + s[fine] * .01f;
         for (int i : {shape1, shape2})
         {
             float v = lfo(i);
@@ -550,7 +563,14 @@ struct Engine
             mod.tone += v * s[i + 3] * .05f;
             mod.gain *= 1 - (1 - v) * s[i + 4] * .005f;
             mod.pan += v * s[i + 5] * .01f;
+            const Id route = i == shape1 ? detune1 : detune2;
+            detuneMotion += v * s[route];
+            morphMotion += v * s[route + 1];
         }
+        const bool moving = detuneMotion != 0 || morphMotion != 0;
+        if (updateShape || moving || shapeMoving)
+            mod.shape.update(s.data(), detuneMotion, morphMotion);
+        shapeMoving = moving;
         if (p[target] != 0)
             mod.tone -= (1 - gate) * p[depth] * .075f;
         for (auto& v : voices)
@@ -594,6 +614,23 @@ struct Engine
                 if (left < n * arpGrid.inc)
                     n = std::max(1, int(std::ceil(left / arpGrid.inc - 1e-8)));
             }
+            // One sine for the whole instrument. Advance only the samples
+            // actually rendered, even when note events split a control tick.
+            uint32_t offsets[tickSize];
+            const uint32_t* fm = nullptr;
+            if (smooth[fmDepth] > 0)
+            {
+                const float units = 4294967296.f / rate;
+                const uint32_t step = uint32_t(smooth[fmRate] * units);
+                const float amount = smooth[fmDepth] * units;
+                for (int j = 0; j < n; ++j)
+                {
+                    const float phase = float(fmPhase) * 0x1p-32f;
+                    offsets[j] = uint32_t(int32_t(amount * fast::sin<true>(phase * 6.2831853f)));
+                    fmPhase += step;
+                }
+                fm = offsets;
+            }
             Stereo bus[tickSize];
             // Sum old-voice corrections once. A further replacement before
             // the next sample cannot restart a stale tail.
@@ -613,7 +650,7 @@ struct Engine
                     if (k + 1 < 8 && !v.delay && voices[k + 1].owner && !voices[k + 1].delay &&
                         v.filterCoeffs.type <= 1 && v.filterCoeffs.type == voices[k + 1].filterCoeffs.type)
                     {
-                        v.renderPair(voices[k + 1], bus, n, mod.shape);
+                        v.renderPair(voices[k + 1], bus, n, mod.shape, fm);
                         ++k;
                         continue;
                     }
@@ -623,7 +660,7 @@ struct Engine
                     if (offset && v.delay == 0 && untilTick > offset)
                         v.control(smooth.data(), mod, rate, untilTick - offset);
                     if (n > offset)
-                        v.render(bus + offset, n - offset, mod.shape);
+                        v.render(bus + offset, n - offset, mod.shape, fm ? fm + offset : nullptr);
                 }
             }
             arpGrid.advance(n);

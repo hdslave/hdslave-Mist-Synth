@@ -329,7 +329,7 @@ struct Plate
     {
         if (previous < 0)
             rect(0, Screen::tabs, 780, 41, ink);
-        for (int i = 0; i < pageCount; ++i)
+        for (int i = 0; i < tabCount; ++i)
         {
             if (previous >= 0 && i != page && i != previous)
                 continue;
@@ -344,57 +344,60 @@ struct Plate
         // This is static until the playing mode changes. Centre the arch
         // under the pad and leave the readouts outside the player's hand.
         rect(0, XY::top, 780, 285 - XY::top, ink);
-        for (int y = 0; y < XY::height; ++y)
+        if (mode != XY::shape)
         {
-            auto* row = pixels + (y + XY::top) * 780 + XY::left;
-            const auto* src = art::pool[y + 18] + 60;
-            int dim = 122 + std::max(0, 27 - y) * 4;
-            for (int x = 0; x < XY::width; ++x)
-                row[x] = 0xff000000 | blend(src[x], ink, dim);
-        }
-        for (int i = 1; i < 4; ++i)
-            tint(XY::left, XY::top + XY::height * i / 4, XY::width, 1, i == 2 ? ice : white, i == 2 ? 80 : 46);
-        for (int i = 0; i < 6; ++i)
-        {
-            int x = XY::left + XY::laneWidth * i;
-            if (i)
-                tint(x, XY::top, 1, XY::height, 0xa4cdff, 112);
-            if (mode != XY::tone)
-                text(x + 55, XY::top + 18, divisions[XY::rates[i]], 21, white);
-            for (int j = 1; j < 4; ++j)
-                rect(x + j * 55 / 2, 239, 1, 4, 0x98a2ec);
-        }
-        if (mode == XY::tone)
-        {
-            text(175, XY::top + 18, "TIGHT", 18, white, 94, 2);
-            text(725, XY::top + 18, "WIDE", 18, white, 94, 2);
-        }
-        for (int y = 0; y < 3; ++y)
-        {
-            int n = XY::top + XY::height * (y + 1) / 4;
-            rect(XY::left, n - 1, 7, 2, ice);
-            rect(773, n - 1, 7, 2, ice);
+            for (int y = 0; y < XY::height; ++y)
+            {
+                auto* row = pixels + (y + XY::top) * 780 + XY::left;
+                const auto* src = art::pool[y + 18] + 60;
+                int dim = 122 + std::max(0, 27 - y) * 4;
+                for (int x = 0; x < XY::width; ++x)
+                    row[x] = 0xff000000 | blend(src[x], ink, dim);
+            }
+            for (int i = 1; i < 4; ++i)
+                tint(XY::left, XY::top + XY::height * i / 4, XY::width, 1, i == 2 ? ice : white, i == 2 ? 80 : 46);
+            for (int i = 0; i < 6; ++i)
+            {
+                int x = XY::left + XY::laneWidth * i;
+                if (i)
+                    tint(x, XY::top, 1, XY::height, 0xa4cdff, 112);
+                if (mode != XY::tone)
+                    text(x + 55, XY::top + 18, divisions[XY::rates[i]], 21, white);
+                for (int j = 1; j < 4; ++j)
+                    rect(x + j * 55 / 2, 239, 1, 4, 0x98a2ec);
+            }
+            if (mode == XY::tone)
+            {
+                text(175, XY::top + 18, "TIGHT", 18, white, 94, 2);
+                text(725, XY::top + 18, "WIDE", 18, white, 94, 2);
+            }
+            for (int y = 0; y < 3; ++y)
+            {
+                int n = XY::top + XY::height * (y + 1) / 4;
+                rect(XY::left, n - 1, 7, 2, ice);
+                rect(773, n - 1, 7, 2, ice);
+            }
         }
         rect(XY::left, XY::top, XY::width, 1, 0x888de4);
         rect(XY::left, 243, XY::width, 1, 0x89b4ef);
         text(145, 264, "X", 21, ice);
-        text(221, 264, mode == XY::tone ? "DETUNE" : "RATE", 16, white);
+        text(221, 264, mode >= XY::tone ? "DETUNE" : "RATE", 16, white);
         text(559, 264, "Y", 21, rose);
-        text(631, 264, mode == XY::rhythm ? "LENGTH" : "CUTOFF", 16, white);
+        text(631, 264, mode == XY::rhythm ? "LENGTH" : mode == XY::shape ? "SHAPE" : "CUTOFF", 16, white);
         rect(369, 253, 1, 22, 0x504886);
         rect(531, 253, 1, 22, 0x504886);
     }
 
     void xyControls(const XY& xy)
     {
-        static constexpr const char* titles[] = {"BOTH", "ARP", "TONE", "HOLD"};
-        for (int i = 0; i < 4; ++i)
+        static constexpr const char* titles[] = {"BOTH", "ARP", "TONE", "SHAPE", "HOLD"};
+        for (int i = 0; i < 5; ++i)
         {
-            bool on = i == 3 ? xy.hold : i + 1 == xy.mode;
+            bool on = i == 4 ? xy.hold : i + 1 == xy.mode;
             int y = XY::top + XY::row * i;
-            rect(0, y, XY::left, i == 3 ? 285 - y : XY::row, ink);
+            rect(0, y, XY::left, i == 4 ? 285 - y : XY::row, ink);
             sprite(9, y + 1, on ? art::modeOn : art::mode);
-            text(59, y + 29, titles[i], 21, on ? ink : (i == 3 ? rose : white), 90);
+            text(59, y + 23, titles[i], 18, on ? ink : (i == 4 ? rose : white), 90);
         }
     }
 
@@ -403,13 +406,13 @@ struct Plate
         char number[24];
         auto value = [&](Id id) { return XY::value(xy.point, id, p[id]); };
         const char* label = number;
-        if (slot == 0 && xy.mode != XY::tone)
+        if (slot == 0 && xy.mode < XY::tone)
             label = divisions[int(value(arpDiv))];
         else if (slot == 1)
             label = xy.point ? (xy.hold ? "HELD" : "LIVE") : "TOUCH + DRAG";
         else
         {
-            Id id = slot == 0 ? detune : xy.mode == XY::rhythm ? arpWidth : cutoff;
+            Id id = slot == 0 ? detune : xy.mode == XY::rhythm ? arpWidth : xy.mode == XY::shape ? morph : cutoff;
             std::snprintf(number, sizeof(number), "%d%%", int(.5f + value(id)));
         }
         int x = slot == 0 ? 318 : slot == 1 ? 450 : 730;
@@ -500,13 +503,20 @@ struct Plate
              {"Drag up on the first curve for the phaser, and on the pink one to sharpen it.",
               "The large picture is the reverb: drag for size, length and shimmer.",
               "Set how much reverb you hear on ECHO."}},
+            {"Shape the oscillators",
+             {"Drag right to detune and up for a square wave. This pad edits the tone.",
+              "Mix and Stereo use knobs 3 and 4. Tap a layout. Drag Fine to tune in cents.",
+              "For a temporary sweep, open XY and tap SHAPE."}},
+            {"Oscillator modulation",
+             {"Drag the first four waves for signed LFO amounts. Centre turns a route off.",
+              "Choose each wave and speed on LFO 1 and LFO 2.",
+              "The last two knobs set the shared sine FM rate and pitch deviation in Hz."}},
         };
         static_assert(std::size(tips) == pageCount);
-        static constexpr Tip performance = {
-            "XY performance",
-            {"Hold a pad and drag. BOTH pairs arp rate with filter cutoff.",
-             "ARP changes rate and length. TONE changes detune and cutoff.",
-             "HOLD keeps the last point. Tap HOLD again or BACK to release it."}};
+        static constexpr Tip performance = {"XY performance",
+                                            {"Hold a pad and drag. BOTH pairs arp rate with filter cutoff.",
+                                             "ARP changes rate and length. TONE changes detune and cutoff.",
+                                             "SHAPE pairs detune with saw to square. HOLD latches. BACK releases."}};
         const auto& tip = page == pageCount ? performance : tips[page];
         gradient(0, Screen::header, 780, Screen::tabs - Screen::header, 0x171544, ink);
         text(23, 78, tip.name, 28, ice, 520, 0, true);
@@ -538,22 +548,23 @@ struct Plate
         if (full)
             background(0, Screen::header, 780, 285 - Screen::header);
         // Describe the timbre here. The factory preset names belong to the host's PRESET card.
-        static constexpr const char* labels[] = {
-            "Super Saw",   "Echo Pluck", "Square Sub", "Shimmer Saw", "Short Pluck", "Slow Pad",
-            "Phased Saw",  "Band Pass",  "Soft Echo",  "Sharp Lead",  "Filter Sweep", "Wide Lead"};
+        static constexpr const char* labels[] = {"Super Saw",    "Echo Pluck",   "Square Sub",   "Shimmer Saw",
+                                                 "Short Pluck",  "Slow Pad",     "Phased Saw",   "Band Pass",
+                                                 "Soft Echo",    "Sharp Lead",   "Filter Sweep", "Wide Lead",
+                                                 "Super Square", "Moving Glass", "FM Pluck",     "Wide Pulse"};
         static_assert(std::size(labels) == presetCount);
         for (int i = 0; i < presetCount; ++i)
         {
             if (!full && i != previous && i != selected)
                 continue;
             const auto& patch = factoryPatches[i];
-            int x = i % 4 * 195 + 5, y = i / 4 * Screen::toneRow + Screen::header + 4;
+            int x = i % 4 * 195 + 5, y = i / 4 * Screen::toneRow + Screen::header + 2;
             if (!full)
                 background(x, y, std::size(art::patch[0]), std::size(art::patch));
             const bool on = i == selected;
             Color accent = on ? ink : ice;
             sprite(x, y, on ? art::patchOn : art::patch);
-            text(x + 92, y + 21, labels[i], 21, on ? ink : white, 168);
+            text(x + 92, y + 16, labels[i], 18, on ? ink : white, 168);
             // How a note swells, falls and fades in this tone, let go after ten of the sixteen bars.
             constexpr float reach = 6, off = 10;
             const auto duration = [&](Id id) { return std::max(.5f, spot(id, patch[id]) * reach); };
@@ -565,11 +576,11 @@ struct Plate
                 const float level = at < rise  ? at / rise
                                     : at < off ? held + (1 - held) * fast::exp2(-5.77f * std::min((at - rise) / down, 3.f))
                                                : held * fast::exp2(-7.21f * std::min((at - off) / fade, 3.f));
-                const int xx = x + 12 + 7 * j, h = int(std::lround(21 * level));
-                tint(xx, y + 40, 5, 21, 0x0e3c96, 132);
-                gradient(xx, y + 61 - h, 5, h, accent, on ? 0x163369 : 0x3467db);
+                const int xx = x + 12 + 7 * j, h = int(std::lround(15 * level));
+                tint(xx, y + 31, 5, 15, 0x0e3c96, 132);
+                gradient(xx, y + 46 - h, 5, h, accent, on ? 0x163369 : 0x3467db);
             }
-            text(x + 153, y + 51, filters[int(patch[filter])], 16, accent, 50);
+            text(x + 153, y + 37, filters[int(patch[filter])], 16, accent, 50);
         }
     }
 };
@@ -584,7 +595,7 @@ Screen::Choices Screen::choices(int page, int column)
         return column == 4 ? Choices{1, 3, 3} : Choices{};
     if (page == 6)
         return column == 0 ? Choices{1, 4, 4} : Choices{};
-    if (page >= 8 && column == 1)
+    if (page >= 8 && page < tabCount && column == 1)
         return {3, 5, 14};
     return (page == 8 || page == 9) && column == 0 ? Choices{1, 4, 4} : Choices{};
 }
@@ -645,7 +656,10 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
     bool edited = !std::equal(painted.begin(), painted.end(), p);
     // Page changes normally leave the header alone. The guide button
     // has three appearances (closed, open and hidden in the browser).
-    if (lastView == -2 || list != (lastView == -1) || (!list && xy.open) != (lastView >= xyView) ||
+    const bool special = (view >= 0 && view < xyView && view % pageCount >= tabCount) ||
+                         (lastView >= 0 && lastView < xyView && lastView % pageCount >= tabCount);
+    if ((switched && special) || lastView == -2 || list != (lastView == -1) ||
+        (!list && xy.open) != (lastView >= xyView) ||
         (!list && help) != (lastView >= pageCount && lastView != xyView))
     {
         r.header(lamps);
@@ -653,6 +667,11 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
         {
             r.tint(300, 0, 270, header, ink, 176);
             r.text(435, 26, "TONE ONLY", 24, ice, 260, 2);
+        }
+        if (!list && !xy.open)
+        {
+            r.button(shapeX, 120, "SHAPE", page == shapePage);
+            r.button(modX, 120, "MOD", page == modPage);
         }
         bool back = list || xy.open;
         r.button(XY::buttonX, XY::buttonWidth, back ? "BACK" : "XY", back);
@@ -671,8 +690,7 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
         cursor = -1;
     if (list)
     {
-        if (switched ||
-            (edited && !std::equal(painted.begin() + toneFirst, painted.begin() + toneEnd, p + toneFirst)))
+        if (switched || (edited && !sameTone(painted.data(), p)))
         {
             const int selected = matchingTone(p);
             if (switched || selected != lastTone)
@@ -704,7 +722,17 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
             if (!whole)
                 dirty.add(0, header, XY::left, 285 - header);
         }
-        if (whole || xy.point != lastXY.point)
+        if (xy.mode == XY::shape)
+        {
+            if (whole || xy.point != lastXY.point ||
+                (!xy.point && (p[detune] != painted[detune] || p[morph] != painted[morph])))
+            {
+                r.oscillatorPad(XY::left, XY::width, p, xy.point);
+                if (!whole)
+                    dirty.add(XY::left, viewTop, XY::width, viewHeight);
+            }
+        }
+        else if (whole || xy.point != lastXY.point)
         {
             if (!whole)
                 r.xyCursor(lastXY.point, underCursor, true, dirty);
@@ -722,8 +750,10 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
                 }
                 else
                 {
-                    Id id = slot == 0 ? (xy.mode == XY::tone ? detune : arpDiv)
-                                      : (xy.mode == XY::rhythm ? arpWidth : cutoff);
+                    Id id = slot == 0 ? (xy.mode >= XY::tone ? detune : arpDiv)
+                                      : (xy.mode == XY::rhythm  ? arpWidth
+                                         : xy.mode == XY::shape ? morph
+                                                                : cutoff);
                     if (int(XY::value(xy.point, id, p[id]) + .5f) ==
                         int(XY::value(lastXY.point, id, painted[id]) + .5f))
                         continue;
@@ -761,6 +791,13 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
             // ECHO shows the reverb that SPACE sets up.
             if (page == 10 && (painted[size] != p[size] || painted[tail] != p[tail]))
                 changes |= 0x20;
+            if (page == modPage)
+            {
+                if (painted[shape1] != p[shape1])
+                    changes |= 3;
+                if (painted[shape2] != p[shape2])
+                    changes |= 12;
+            }
             int notes = lastNotes;
             if (page == 2)
             {
@@ -841,8 +878,10 @@ Screen::Damage Screen::draw(const float* p, int step, int lamps, uint32_t pads, 
                 dirty.add(0, tabs, 780, 41);
             else
             {
-                dirty.add(65 * old, tabs, 65, 41);
-                dirty.add(65 * page, tabs, 65, 41);
+                if (old < tabCount)
+                    dirty.add(65 * old, tabs, 65, 41);
+                if (page < tabCount)
+                    dirty.add(65 * page, tabs, 65, 41);
             }
         }
     }

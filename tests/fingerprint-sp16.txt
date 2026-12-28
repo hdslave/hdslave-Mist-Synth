@@ -10,4 +10,8 @@ audio aerial           4b80d0e4f2f1b2dd
 audio laser            69f8edb7fde56bc4
 audio tidepool         1e0d90fcb0bde358
 audio skyline          a94698468a6d7a6a
+audio hollow-core      512600062b2cad4d
+audio glass-current    6afe07caf63a03b4
+audio wire-bloom       25e289aabad583c0
+audio polar-light      37857f56c54b4921
 stress 00f9d7cf755a8fbe

@@ -193,7 +193,67 @@ inline constexpr Preset presetTable[] = {
       {echo, 38},
       {reverb, 23},
       {chorus, 21},
-      {volume, 52}}}};
+      {volume, 52}}},
+    {"hollow-core",
+     "Hollow Core",
+     {{morph, 100},
+      {detune, 24},
+      {spread, 54},
+      {sub, 40},
+      {subWave, 1},
+      {cutoff, 47},
+      {contour, 39},
+      {sustain, 58},
+      {fall, 180},
+      {release, 135},
+      {pattern, 1},
+      {width, 87},
+      {depth, 73},
+      {pump, 21},
+      {bounce, 0},
+      {echo, 8},
+      {reverb, 6}}},
+    {"glass-current", "Glass Current", {{morph, 27},  {detune, 68}, {layout, 1},   {spread, 94},  {depth, 0},
+                                        {pump, 0},    {bounce, 0},  {cutoff, 62},  {attack, 180}, {release, 1350},
+                                        {sweep, 980}, {fall, 1800}, {shimmer, 10}, {reverb, 36},  {echo, 25},
+                                        {tail, 5},    {speed1, 13}, {morph1, 26},  {speed2, 11},  {detune2, -15}}},
+    {"wire-bloom",
+     "Wire Bloom",
+     {{morph, 52},
+      {detune, 31},
+      {layout, 1},
+      {fmRate, 220},
+      {fmDepth, 93},
+      {arp, 4},
+      {arpRange, 2},
+      {arpWidth, 53},
+      {depth, 0},
+      {cutoff, 55},
+      {contour, 33},
+      {decay, 146},
+      {sustain, 24},
+      {release, 120},
+      {echo, 37},
+      {feedback, 48},
+      {reverb, 18}}},
+    {"polar-light",
+     "Polar Light",
+     {{morph, 78},
+      {detune, 53},
+      {spread, 99},
+      {layout, 1},
+      {speed1, 10},
+      {detune1, 18},
+      {speed2, 12},
+      {morph2, -21},
+      {cutoff, 76},
+      {pattern, 3},
+      {bounce, 32},
+      {chorus, 29},
+      {attack, 35},
+      {release, 460},
+      {echo, 28},
+      {reverb, 28}}}};
 constexpr int presetCount = int(std::size(presetTable));
 inline const Preset* findPreset(const char* k)
 {
@@ -216,12 +276,20 @@ inline constexpr void presetValuesOf(const Preset& s, float* p)
 {
     settingsOf(s, p, pattern, paramCount);
 }
-// What the selector and the sound list load: SAW to SPACE alone. The chords, the playing, the gate, the pulse and the
-// arp stay as the player set them up.
-inline constexpr unsigned toneFirst = detune, toneEnd = step0;
+// What the selector and the sound list load: SAW to SPACE, SHAPE and MOD. The chords, the playing, the gate, the
+// pulse and the arp stay as the player set them up.
+inline constexpr bool toneParam(unsigned id)
+{
+    return (id >= detune && id < step0) || (id >= morph && id < paramCount);
+}
+template <class T> inline bool sameTone(const float* a, const T* b)
+{
+    return std::equal(a + detune, a + step0, b + detune) && std::equal(a + morph, a + paramCount, b + morph);
+}
 inline void toneOf(const Preset& s, float* p)
 {
-    settingsOf(s, p, toneFirst, toneEnd);
+    settingsOf(s, p, detune, step0);
+    settingsOf(s, p, morph, paramCount);
 }
 
 // Expand the factory settings once, so comparing or painting tones needs no temporary patches.
@@ -238,7 +306,7 @@ inline int matchingTone(const float* values)
     for (int i = 0; i < presetCount; ++i)
     {
         const auto& patch = factoryPatches[i];
-        if (std::equal(patch.begin() + toneFirst, patch.begin() + toneEnd, values + toneFirst))
+        if (sameTone(patch.data(), values))
             return i;
     }
     return -1;

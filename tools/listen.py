@@ -11,7 +11,8 @@ build = root / 'build'
 patches = re.findall(r'\{"([a-z-]+)",\s*"([^"]+)"', (root/'src/presets.h').read_text())
 notes = ['Sixteenth gate','Rising and falling arp','Offbeat bass','Outside-in arp',
          'Triplet chord stabs','Slow swell','Twelve-step filter gate','Fast stereo gate',
-         'Octave pairs','Descending triplets','Filter pump','Open saw lead']
+         'Octave pairs','Descending triplets','Filter pump','Open saw lead',
+         'Super square with sub','Two slow LFOs','Sine FM arpeggio','Distributed stereo gate']
 assert len(patches) == len(notes)
 
 def data(file, mime):
@@ -19,9 +20,9 @@ def data(file, mime):
 
 tabs = ['Gate','Pulse','Arp','Pads','Play','Saw','Filter','Env','LFO1','LFO2','Echo','Space','Tones']
 images = ''.join(f'<img alt="Blue Hour {name} panel" src="{data(build/("sounds.png" if name == "Tones" else name.lower()+".png"), "image/png")}"'+
-                 (' hidden' if i else '')+'>' for i,name in enumerate(tabs + ["guide-"+name for name in tabs[:-1]] + ["xy","xy-arp","xy-tone","xy-hold","guide-xy"]))
+                 (' hidden' if i else '')+'>' for i,name in enumerate(tabs + ["guide-"+name for name in tabs[:-1]] + ["xy","xy-arp","xy-tone","xy-shape","xy-hold","guide-xy","shape","mod","guide-shape","guide-mod"]))
 buttons = ''.join(f'<button aria-label="{name} page" onclick="showPanel({i})"></button>' for i,name in enumerate(tabs[:-1]))
-options = ''.join(f'<option value="{i}">{name}</option>' for i,name in enumerate(tabs+["XY"]))
+options = ''.join(f'<option value="{i}">{name}</option>' for i,name in enumerate(tabs+["XY","Shape","Mod"]))
 bank = ''.join(f'<button aria-label="Play the {html.escape(name)} recording" onclick="selectTrack({i},true)"></button>' for i,(_,name) in enumerate(patches))
 tracks = []
 samples = []
@@ -45,15 +46,16 @@ nav{gap:3px}button{font:inherit;color:inherit;cursor:pointer;background:#17123e;
 button:hover{background:#3e337b}button:focus-visible{outline:3px solid #ff995c;outline-offset:1px}
 button[aria-pressed=true]{background:#2d2172;border-color:#89e6ff}
 #panels{position:relative;touch-action:none;user-select:none;box-shadow:0 0 0 2px #6861b8,0 0 32px #7354f440;margin-top:10px}
+#osc{position:absolute;left:38.9%;top:0;width:33.1%;height:17.544%;display:grid;grid-template-columns:1fr 1fr;gap:2%}
 #xy{position:absolute;top:0;left:73.333%;width:17.436%;height:17.544%}
-#modes{position:absolute;left:0;top:17.544%;width:15.385%;bottom:0;display:grid;grid-template-rows:repeat(4,1fr)}
+#modes{position:absolute;left:0;top:17.544%;width:15.385%;bottom:0;display:grid;grid-template-rows:repeat(5,1fr)}
 #water,#marker{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #panels img{pointer-events:none;width:100%;vertical-align:top}
 #panels button{background:transparent;border:none;border-radius:0;padding:0}
 #panels button:is(:hover,:focus-visible){box-shadow:inset 0 0 0 2px #94eaff,inset 0 0 25px #8fbaff44;outline:none}
 [hidden]{display:none!important}
 #tabs,#bank{position:absolute;inset:auto 0 0;display:grid;grid-template-columns:repeat(12,1fr);gap:0;height:14.39%}
-#bank{height:82.456%;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,1fr)}
+#bank{height:82.456%;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr)}
 #help{position:absolute;top:0;left:90.769%;width:9.231%;height:17.544%}
 #dismiss{position:absolute;top:17.544%;width:100%;height:68.070%;left:0}
 select{min-width:125px;color:#c0faff;background:#100d37;border:1px solid #7064aa;font:inherit;border-radius:4px;padding:5px 10px}
@@ -67,19 +69,20 @@ section button[aria-pressed=true] span{color:#ff94d8}small{grid-column:2;color:#
 footer{margin-top:16px;font-size:13px}footer p{font-size:13px}
 @media(max-width:700px){main{padding:16px}section{grid-template-columns:repeat(2,1fr)}.bar,footer{align-items:flex-start;flex-direction:column}header span{display:none}.transport{flex-wrap:wrap}audio{width:100%}section button{font-size:14px;padding-left:6px;grid-template-columns:20px 1fr}}
 </style></head><body><main>
-<header><div><h1>Mist</h1><p>12 sounds &nbsp; / &nbsp; 138 BPM &nbsp; / &nbsp; Am · F · C · G</p></div><span>HDSLAVE &nbsp; SP-16</span></header>
+<header><div><h1>Mist</h1><p>16 sounds &nbsp; / &nbsp; 138 BPM &nbsp; / &nbsp; Am · F · C · G</p></div><span>HDSLAVE &nbsp; SP-16</span></header>
 <div class="bar"><p>Drag through the water, explore the tabs or tap ? for tips.</p>
 <label>View &nbsp; <select id="view" onchange="showPanel(Number(this.value))">@OPTIONS@</select></label></div>
 <div id="panels">@IMAGES@
+<nav id="osc" aria-label="Oscillator pages"><button aria-label="Shape page" onclick="showPanel(14)"></button><button aria-label="Mod page" onclick="showPanel(15)"></button></nav>
 <button id="xy" aria-label="Toggle XY performance" onclick="tips=false;showPanel(view.value==='13'||view.value==='12'?last:13)"></button>
 <button id="help" aria-label="Toggle playing tips" onclick="guide(!tips)"></button>
 <button id="dismiss" aria-label="Close playing tips" onclick="guide(false)" hidden></button>
 <nav id="tabs" aria-label="Panel pages">@TABS@</nav>
 <nav id="bank" aria-label="Factory recordings by tone" hidden>@BANK@</nav>
-<nav id="modes" aria-label="XY modes" hidden><button aria-label="Both" onclick="selectPad(0)"></button><button aria-label="Arp" onclick="selectPad(1)"></button><button aria-label="Tone" onclick="selectPad(2)"></button><button aria-label="Hold" onclick="keepPad()"></button></nav>
+<nav id="modes" aria-label="XY modes" hidden><button aria-label="Both" onclick="selectPad(0)"></button><button aria-label="Arp" onclick="selectPad(1)"></button><button aria-label="Tone" onclick="selectPad(2)"></button><button aria-label="Shape" onclick="selectPad(3)"></button><button aria-label="Hold" onclick="keepPad()"></button></nav>
 <canvas id="marker" width="780" height="285" aria-hidden="true"></canvas><canvas id="water" width="780" height="285" aria-hidden="true"></canvas></div>
 <p id="toneNote" hidden>Tap a tone here to hear its full factory recording. On the SP-16, TONE ONLY keeps your pads and rhythm.</p>
-<p id="xyNote" hidden>XY shows the gestures and values. The audio below plays recorded takes.</p>
+<p id="xyNote" hidden>Drag on SHAPE to set a point or try a temporary sweep in XY. The sound bank plays recorded takes.</p>
 <div class="transport"><div id="now" aria-live="polite"></div><audio controls preload="metadata"></audio><a id="save">Save WAV</a></div>
 <section aria-label="Choose a sound to play">@TRACKS@</section>
 <footer><p>Four bars on Dawn pads 01, 02, 04 and 03. Each take includes the effects tail.</p><p>ARMv7 render · 44.1 kHz</p></footer>
@@ -94,17 +97,17 @@ function guide(open){
 }
 function showPanel(i){
  view.value=String(i);
- if(i<12)last=i;
+ if(i!==12&&i!==13)last=i;
  if(i===12)tips=false;
  if(i!==13){point=null;keep=false;dragId=null}
  document.getElementById('toneNote').hidden=i!==12;
- document.getElementById('xyNote').hidden=i!==13;
+ document.getElementById('xyNote').hidden=i!==13&&i!==14;
  document.getElementById('help').hidden=i===12;
  document.getElementById('help').setAttribute('aria-expanded', String(tips));
  document.getElementById('dismiss').hidden=!tips;
- document.getElementById('tabs').hidden=i>=12;
+ document.getElementById('tabs').hidden=document.getElementById('osc').hidden=i===12||i===13;
  document.getElementById('bank').hidden=i!==12;
- const pick=i===13?(tips?29:25+padMode):(tips?i+13:i);
+ const pick=i===13?(tips?30:25+padMode):i>=14?(tips?33:31)+i-14:(tips?i+13:i);
  pictures.forEach((b,j)=>b.hidden=j!==pick);
  drawPad();
 }
@@ -244,7 +247,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])
 // collection of recordings, independent of the pad's temporary values.
 const marker=document.getElementById('marker').getContext('2d');
 const pictures=[...document.querySelectorAll('#panels img')];
-let padMode=0,keep=false,point=null,dragId=null;
+let edited=null,padMode=0,keep=false,point=null,dragId=null;
 function selectPad(mode){
  if(mode!==padMode)point=null;
  padMode=mode;
@@ -255,13 +258,47 @@ function keepPad(){
  if(!keep)point=null;
  drawPad();
 }
+function oscillator(left,width,det,shape){
+  if(!glass.naturalWidth)return;
+  marker.drawImage(glass,left,0,width,187,left,53,width,187);
+  marker.fillStyle='#b9b4ff2a';
+  for(let i=1;i<8;i++)marker.fillRect(left+Math.floor(width*i/8),53,1,187);
+  for(let i=1;i<4;i++)marker.fillRect(left,53+Math.floor(187*i/4),width,1);
+  const u=left+14+(width-29)*det,v=209-125*shape;
+  const knots=[0,.00967268,.0220363,.0339636,.0467636,.0591273,.0714909,.0838545,.0967273,.121527,.147127,.193455,.243418,.2933815,.343345,.3928,1];
+  const pos=det*127<7?det*127/7:(det*127+1)/8,k=Math.min(15,Math.floor(pos));
+  const spacing=knots[k]+(knots[k+1]-knots[k])*(pos-k);
+  for(const offset of [-.11002313,.06216538,-.01952356,.10745242,-.06288439,.01991221,0]){
+   const cool=[-.11002313,.06216538,-.01952356].includes(offset);
+   marker.beginPath();
+   marker.strokeStyle=offset?(cool?'#76fff066':'#ff7ddd66'):`rgb(${118+137*shape},${255-130*shape},${240-19*shape})`;
+   marker.lineWidth=offset?1:1.5;
+   for(let px=0;px<width;px++){
+    const t=(.28+3*px/width*(1+spacing*offset)+2*spacing*offset)%1;
+    const level=(2*t-1)*(1-shape)+(t<.5?-.5:.5)*shape;
+    marker.lineTo(left+px,146-60*level/Math.sqrt(.75+.25*(1-shape)**2));
+   }
+   marker.stroke();
+  }
+  marker.setLineDash([4,4]);marker.strokeStyle='white';marker.lineWidth=1;marker.beginPath();
+  marker.moveTo(left,v);marker.lineTo(left+width,v);marker.moveTo(u,53);marker.lineTo(u,240);marker.stroke();marker.setLineDash([]);
+  marker.fillStyle='#090627dd';marker.textAlign='center';marker.font='16px Current,sans-serif';
+  for(const [x,y,w,caption,color] of [[left+86,68,160,'SUPER SQUARE','#ff7ddd'],[left+70,225,128,'SUPER SAW','#76fff0'],
+      [left+width-54,68,94,'SHAPE','#ff7ddd'],[left+width-61,225,108,'DETUNE','#76fff0']]){
+   marker.fillStyle='#090627dd';marker.fillRect(x-w/2,y-11,w,22);
+   marker.fillStyle=color;marker.fillText(caption,x,y+5,w-6);
+  }
+  if(pearl.naturalWidth)marker.drawImage(pearl,u-9,v-9,19,19);
+  marker.fillStyle='white';marker.fillRect(u-2,v-2,5,5);
+}
 function drawPad(){
  marker.clearRect(0,0,780,285);
  const shown=view.value==='13'&&!tips;
  document.getElementById('modes').hidden=!shown;
- document.querySelectorAll('#modes button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===3?keep:i===padMode)));
+ document.querySelectorAll('#modes button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===4?keep:i===padMode)));
+ if(view.value==='14'&&!tips&&edited)oscillator(0,520,edited.det,edited.shape);
  if(!shown)return;
- if(keep&&pictures[28].naturalWidth)marker.drawImage(pictures[28],0,224,120,61,0,224,120,61);
+ if(keep&&pictures[29].naturalWidth)marker.drawImage(pictures[29],0,238,120,47,0,238,120,47);
  if(!point)return;
  const {x,y,lane}=point,up=(243-y)/193;
  const text=(x,w,txt,color,size=21)=>{
@@ -269,6 +306,14 @@ function drawPad(){
   marker.font=size+'px Current, sans-serif';marker.textAlign='center';marker.fillStyle=color;
   marker.fillText(txt,x,271,w-4);
  };
+ if(padMode===3){
+  const det=Math.min(1,Math.max(0,(x-134)/631)),shape=Math.min(1,Math.max(0,(209-y)/125));
+  text(318,92,Math.round(det*100)+'%','#76fff0');
+  text(730,92,Math.round(shape*100)+'%','#ff7ddd');
+  text(450,150,keep?'HELD':'LIVE','#76fff0',16);
+  oscillator(120,660,det,shape);
+  return;
+ }
  text(318,92,padMode===2?Math.round(100*(x-120)/659)+'%':['1/4','1/8','1/8T','1/16','1/16T','1/32'][lane],'#76fff0');
  text(450,150,keep?'HELD':'LIVE','#76fff0',16);
  text(730,92,Math.round(padMode===1?8+92*up:18+82*up)+'%','#ff7ddd');
@@ -278,17 +323,23 @@ function drawPad(){
  marker.drawImage(pearl,u-9,v-9,19,19);
  marker.fillStyle='white';marker.fillRect(u-2,v-2,5,5);
 }
-const pearl=new Image();pearl.src='@PEARL@';
+const pearl=new Image(),glass=new Image();
+pearl.onload=glass.onload=drawPad;
+pearl.src='@PEARL@';glass.src='@GLASS@';
 function padMove(e,down){
  const pos=position(e),x=Math.max(120,pos.x),y=Math.min(243,Math.max(50,pos.y));
+ if(view.value==='14'){
+  edited={det:Math.max(0,Math.min(1,(pos.x-14)/491)),shape:Math.max(0,Math.min(1,(209-y)/125))};
+  drawPad();return;
+ }
  let lane=Math.floor((x-120)/110);
  if(!down&&point&&x>=113+110*point.lane&&x<237+110*point.lane)lane=point.lane;
  point={x,y,lane};drawPad();
 }
 panel.addEventListener('pointerdown',e=>{
- if(!e.isPrimary||e.button!==0||view.value!=='13'||tips)return;
+ if(!e.isPrimary||e.button!==0||!['13','14'].includes(view.value)||tips)return;
  const {x,y}=position(e);
- if(x<120||y<50||y>=244)return;
+ if(y<50||y>=244||(view.value==='13'?x<120:x>=520))return;
  dragId=e.pointerId;
  panel.setPointerCapture(dragId);
  padMove(e,true);
@@ -303,7 +354,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])
  });
 showPanel(0);selectTrack(0,false);
 </script></body></html>'''
-(build/'Mist-listen.html').write_text(page.replace('@TYPE@',data(root/'assets/MistCurrent-Regular.ttf','font/ttf')).replace('@PEARL@',data(root/'assets/gel.png','image/png')).replace('@IMAGES@',images).replace('@OPTIONS@',options).replace('@BANK@',bank).replace('@TABS@',buttons).replace('@TRACKS@',''.join(tracks)).replace('@URLS@',str(urls)).replace('@WAVES@',(build/'wave.json').read_text()))
+(build/'Mist-listen.html').write_text(page.replace('@TYPE@',data(root/'assets/MistCurrent-Regular.ttf','font/ttf')).replace('@GLASS@',data(build/'glass.png','image/png')).replace('@PEARL@',data(root/'assets/gel.png','image/png')).replace('@IMAGES@',images).replace('@OPTIONS@',options).replace('@BANK@',bank).replace('@TABS@',buttons).replace('@TRACKS@',''.join(tracks)).replace('@URLS@',str(urls)).replace('@WAVES@',(build/'wave.json').read_text()))
 # Four bars per sound. Overlap only the natural tails, then fade the final tail.
 order = [0,1,2,3,5]
 stride = round(16*60/138*44100)

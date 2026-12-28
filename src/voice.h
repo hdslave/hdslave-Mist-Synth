@@ -67,10 +67,13 @@ struct SawShape
     alignas(16) float ratio[8]{};
     float center = 0, side = 0, stereo = 0, low = 0;
     int waveform = 0;
-    void update(const float* p)
+    float ramp = 1, square = 0, distribution = 0;
+    static constexpr float shift[] = {-.11002313f, .06216538f,  -.01952356f, 0,
+                                      .10745242f,  -.06288439f, .01991221f,  0};
+    void update(const float* p, float pitchMotion = 0, float shapeMotion = 0)
     {
-        constexpr float shift[] = {-.11002313f, .06216538f, -.01952356f, 0, .10745242f, -.06288439f, .01991221f, 0};
-        const float det = detuning(p[detune] * .01f), m = p[mix] * .01f;
+        const float det = detuning(std::clamp(p[detune] + pitchMotion, 0.f, 100.f) * .01f);
+        const float m = p[mix] * .01f;
         for (int i = 0; i < 7; ++i)
             ratio[i] = 1 + det * shift[i];
         ratio[7] = .5f;
@@ -79,6 +82,14 @@ struct SawShape
         stereo = side * p[spread] * .008f;
         low = p[sub] * .01f;
         waveform = int(p[subWave]);
+        // A square of amplitude 1/2 is the odd part of the unit ramp.
+        // Reduce the even partials and compensate the single-wave RMS.
+        const float t = std::clamp(p[morph] + shapeMotion, 0.f, 100.f) * .01f;
+        const float even = 1 - t;
+        const float level = t == 0 ? 1.f : 1.f / std::sqrt(.75f + .25f * even * even);
+        ramp = even * level;
+        square = .5f * t * level;
+        distribution = p[layout];
     }
 };
 struct Saw
@@ -104,14 +115,86 @@ struct Saw
             delta[i] = uint32_t(increment * shape.ratio[i]);
 #endif
     }
+    // New tones reuse the seven running phases, never a second oscillator
+    // bank. FM is a signed increment shared across voices. The sub has
+    // its own phase, waveform and tuning and stays out of both operations.
+    __attribute__((noinline)) void shaped(Stereo* out, int n, const SawShape& shape, const uint32_t* fm)
+    {
+        const float middle = 1 - shape.distribution / 3, inner = 1 - shape.distribution * (2.f / 3);
+#if defined(__ARM_NEON)
+        auto pa = vld1q_u32(phase), pb = vld1q_u32(phase + 4);
+        const auto da = vld1q_u32(delta), db = vld1q_u32(delta + 4);
+        const float32x4_t weights = {1, middle, inner, 0};
+        const auto square = vreinterpretq_u32_f32(vdupq_n_f32(shape.square));
+        const auto sign = vdupq_n_u32(0x80000000u);
+        auto wave = [&](uint32x4_t phase)
+        {
+            const auto base = vcvtq_n_f32_s32(vreinterpretq_s32_u32(phase), 31);
+            const auto pulse = vreinterpretq_f32_u32(vorrq_u32(square, vandq_u32(phase, sign)));
+            return vmlaq_n_f32(pulse, base, shape.ramp);
+        };
+        for (int j = 0; j < n; ++j)
+        {
+            pa = vaddq_u32(pa, da);
+            pb = vaddq_u32(pb, db);
+            if (fm)
+            {
+                const auto offset = vdupq_n_u32(fm[j]);
+                pa = vaddq_u32(pa, offset);
+                pb = vaddq_u32(pb, vsetq_lane_u32(0, offset, 3));
+            }
+            const auto a = wave(pa), b = wave(pb);
+            const auto pair = vadd_f32(vpadd_f32(vget_low_f32(a), vget_low_f32(b)),
+                                       vzip_f32(vget_high_f32(a), vget_high_f32(b)).val[0]);
+            const auto main = vdup_lane_f32(vget_high_f32(a), 1);
+            auto bass = vcvt_n_f32_s32(vreinterpret_s32_u32(vdup_lane_u32(vget_high_u32(pb), 1)), 31);
+            if (shape.waveform == 1)
+                bass = vbsl_f32(vcge_f32(bass, both(0)), both(.72f), both(-.72f));
+            if (shape.waveform == 2)
+                bass = subtract(both(1), scale(vabs_f32(bass), 2));
+            const auto mono =
+                add(add(scale(main, shape.center), scale(vpadd_f32(pair, pair), shape.side)), scale(bass, shape.low));
+            // Symmetric weights retain the mono sum for every stereo width.
+            const auto d = vmulq_f32(vsubq_f32(a, b), weights);
+            const auto sum = vadd_f32(vget_low_f32(d), vget_high_f32(d));
+            const auto side = scale(vpadd_f32(sum, sum), shape.stereo);
+            out[j] = vset_lane_f32(vget_lane_f32(subtract(mono, side), 1), add(mono, side), 1);
+        }
+        vst1q_u32(phase, pa);
+        vst1q_u32(phase + 4, pb);
+#else
+        for (int j = 0; j < n; ++j)
+        {
+            float a[7];
+            for (int i = 0; i < 7; ++i)
+            {
+                phase[i] += delta[i] + (fm ? fm[j] : 0);
+                const float v = int32_t(phase[i]) * 0x1p-31f;
+                a[i] = shape.ramp * v + std::copysign(shape.square, v);
+            }
+            phase[7] += delta[7];
+            float s = int32_t(phase[7]) * 0x1p-31f;
+            if (shape.waveform == 1)
+                s = s >= 0 ? .72f : -.72f;
+            if (shape.waveform == 2)
+                s = 1 - 2 * std::abs(s);
+            const float x = a[0] + a[1] + a[2], y = a[4] + a[5] + a[6];
+            const float mono = a[3] * shape.center + shape.side * (x + y) + shape.low * s;
+            const float diff = shape.stereo * ((a[0] - a[4]) + inner * (a[2] - a[6]) + middle * (a[1] - a[5]));
+            out[j] = {mono + diff, mono - diff};
+        }
+#endif
+    }
     // Keep the original hard ramp resets and the two three-saw sums
     // in their original order. The fourth lanes carry centre and sub.
 #if defined(__arm__) && defined(__ARM_NEON)
     __attribute__((noinline))
 #endif
     void
-    generate(Stereo (&buffer)[tickSize], int n, const SawShape& shape)
+    generate(Stereo (&buffer)[tickSize], int n, const SawShape& shape, const uint32_t* fm = nullptr)
     {
+        if (shape.square || shape.distribution || fm)
+            return shaped(buffer, n, shape, fm);
 #if defined(__ARM_NEON)
         auto pa = vld1q_u32(phase), pb = vld1q_u32(phase + 4);
         const auto da = vld1q_u32(delta), db = vld1q_u32(delta + 4);
@@ -373,11 +456,12 @@ struct Voice
     // The two halves of each Q register are consecutive stereo voices.
     // Each filter remains serial in time and the bus sums in voice order.
     // ARMv7 VMLA rounds the product before adding, as in StereoFilter.
-    __attribute__((noinline)) void renderPair(Voice& other, Stereo* __restrict out, int n, const SawShape& shape)
+    __attribute__((noinline)) void renderPair(Voice& other, Stereo* __restrict out, int n, const SawShape& shape,
+                                              const uint32_t* fm = nullptr)
     {
         alignas(16) Stereo raw[2][tickSize];
-        saw.generate(raw[0], n, shape);
-        other.saw.generate(raw[1], n, shape);
+        saw.generate(raw[0], n, shape, fm);
+        other.saw.generate(raw[1], n, shape, fm);
         auto pair = [](float x, float y) { return vcombine_f32(both(x), both(y)); };
         auto& u = filterState;
         auto& v = other.filterState;
@@ -435,10 +519,11 @@ struct Voice
 #endif
     // Separate spans free the NEON registers holding the saw bank for the
     // recursive filters. The scratch buffer is at most one control tick.
-    __attribute__((noinline)) void render(Stereo* __restrict out, int n, const SawShape& shape)
+    __attribute__((noinline)) void render(Stereo* __restrict out, int n, const SawShape& shape,
+                                          const uint32_t* fm = nullptr)
     {
         alignas(16) Stereo raw[tickSize];
-        saw.generate(raw, n, shape);
+        saw.generate(raw, n, shape, fm);
         StereoFilter state = filterState;
         Stereo gain = both(level);
         const Stereo step = both(gainDelta);

@@ -1,10 +1,10 @@
 # hdslave Mist
 
-Mist is an eight-voice Super Saw synth for DriftOS on the SP-16. Play sixteen chord pads through a tempo-synced trance gate and arpeggiator, then sweep the arp and filter together on the touchscreen.
+Mist is an eight-voice Super Saw synth for DriftOS on the SP-16. Play sixteen chord pads through a tempo-synced trance gate and arpeggiator, then drag across the glass to spread seven oscillators and morph them from saw to square.
 
 ![Mist's GATE page with the sixteen steps of Blue Hour's Rush pattern](docs/gate.png)
 
-Version **0.6.6** keeps the plug-in ID `com.hdslave.riptide` and the saved project format of its first release. Mist can sit alongside Reverie.
+Version **0.7.0** keeps the plug-in ID `com.hdslave.riptide` and loads existing projects. Mist can sit alongside Reverie.
 
 ## First play
 
@@ -16,21 +16,40 @@ Choose **hdslave Mist** on a PLUGIN track. The initial sound matches **Blue Hour
 
 Use the **PRESET** card above Mist to load or save a complete setup. Factory presets start with the default pads and playing settings. Your own presets recall the pads, playing settings, rhythm and sound you saved.
 
-To keep the chords and rhythm while you try different sounds, turn the SP-16’s rotary selector. It changes only the controls from SAW through SPACE. Play the pad again to hear the new tone. DriftOS keeps the preset name and adds an asterisk when you edit it. Save the project to keep your changes.
+To keep the chords and rhythm while you try different sounds, turn the SP-16’s rotary selector. It changes SAW through SPACE plus SHAPE and MOD. Play the pad again to hear the new tone. DriftOS keeps the preset name and adds an asterisk when you edit it. Save the project to keep your changes.
 
-Push the selector to open **TONE ONLY**. The lit tile matches the current sound. If you edit the sound until no tile matches, one click clockwise selects Super Saw and one click anticlockwise selects Wide Lead.
+Push the selector to open **TONE ONLY**. The lit tile matches the current sound. If you edit the sound until no tile matches, one click clockwise selects Super Saw and one click anticlockwise selects Wide Pulse.
 
 ## The original Super Saw
 
-Version 0.6.6 keeps the original 0.1.0 sound restored in 0.4.0. Hold a Dawn pad on Blue Hour. The centre saw stays in tune while six saws at slightly different pitches beat against it. Detune sets their spacing. Mix sets the balance between those saws and the centre. Stereo controls how far the two groups spread. The octave sub starts at its own phase. The sharp ramp edges bring back the original upper harmonics and high-note aliasing.
+Blue Hour keeps the original 0.1.0 sound restored in 0.4.0. Hold a Dawn pad on Blue Hour. The centre saw stays in tune while six saws at slightly different pitches beat against it. Detune sets their spacing. Mix sets the balance between those saws and the centre. Stereo controls how far the two groups spread. The octave sub starts at its own phase. The sharp ramp edges bring back the original upper harmonics and high-note aliasing.
 
 The pump returns to its original response on each quarter note. Arp accents and chord balance affect the filter as they did in 0.1.0. Reload **White Caps** from the PRESET card to recall its original settings. Existing projects keep their saved controls and play through the restored engine.
 
-The later fixes for delayed strums, overlapping glide, hard stops and transport jumps remain active. These transitions can differ from the original. All 92 parameter IDs and ranges, preset keys, chord pitches and the project state layout stay unchanged.
+The later fixes for delayed strums, overlapping glide, hard stops and transport jumps remain active. These transitions can differ from the original. The original 92 parameter IDs and ranges, preset keys and chord pitches stay unchanged. Mist appends nine controls to the saved state. Older patches open with a pure saw, Classic stereo, centred Fine and no new modulation.
 
 ## Playing the panel
 
 Tap to send two ripples across the glass. Drag and the reflection follows your fingertip, leaving a widening wake. Stop or lift and the wake settles in about 0.3 seconds. The next touch starts fresh. To try a sweep without editing a control, start on the Mist logo. You can also trace a circle inside the pool between the two gate banks.
+
+### Shaping the oscillators
+
+![The SHAPE editor with Glass Current selected](docs/shape.png)
+
+Load **Glass Current** from PRESET. Hold a chord and tap **SHAPE** at the top of the panel. Start at 68% Detune and 27% Shape. Drag left to bring the pitches together and right to spread them. Drag up to take the seven waves from saw to square. The curves illustrate the tuning and wave shape before modulation. Edits here stay in the sound when you lift your finger. Save the project or a user preset to recall them.
+
+The first four encoders set Detune, Shape, Mix and Stereo. Detune, Mix and Stereo are shared with SAW. **Classic** spreads two groups of three around the centre oscillator. **Distributed** places the inner pairs closer to the centre. At zero Stereo the layouts sound the same. Fine tunes the instrument up or down by 100 cents.
+
+Tap **MOD** to set the Detune and Shape amounts for each LFO. Set the speed and wave on **LFO 1** and **LFO 2**. A negative amount reverses the movement. In Glass Current, LFO 1 moves Shape while LFO 2 moves Detune. Turn both amounts to zero to hear just your finger on the glass.
+
+For a metallic edge, try **Wire Bloom**. FM Rate sets the internal sine from 20 to 2,000 Hz. FM Depth varies the oscillator frequencies by up to 400 Hz. Set Depth to zero to turn FM off. The sub keeps its own waveform and stays out of the FM sweep.
+
+| Factory preset | TONE ONLY tile | What to listen for |
+| --- | --- | --- |
+| Hollow Core | Super Square | Square stack and low square sub |
+| Glass Current | Moving Glass | Two slow sweeps across the pad |
+| Wire Bloom | FM Pluck | Short arpeggio with sine FM |
+| Polar Light | Wide Pulse | Wide, shifting waves against the gate |
 
 ### XY performance
 
@@ -43,10 +62,15 @@ Tap **XY** at the top right, hold a hardware chord pad or a MIDI note and drag. 
 | **Both** | Arp rate | Filter cutoff, 18–100% |
 | **Arp** | Arp rate | Note length, 8–100% |
 | **Tone** | Super Saw detune, 0–100% | Filter cutoff, 18–100% |
+| **Shape** | Detune, 0–100% | Saw to square, 0–100% |
 
-The six rate lanes run from 1/4 through 1/8, 1/8T, 1/16 and 1/16T to 1/32. The divisions follow the transport. Each lane has seven pixels of overlap to steady a held rate. A new touch always selects the lane under your finger. Both and Arp use the current pattern on the ARP page. If Mode is Off, they temporarily use Up Down. Tone leaves the arp alone.
+![XY Shape with seven oscillator traces and the touch crosshair](docs/xy-shape.png)
 
-Tap **Hold** before a sweep to keep the last point while you change chords. Tap Hold again to release it. Changing XY modes, opening the tone list, loading a tone or a preset, pressing Back or closing the panel also clears the point. The XY overlay is temporary and stays out of saved patches. To keep a setting in a project, dial the displayed values into the corresponding ARP, SAW and FILTER controls.
+Tap **XY → Shape** to play a sweep over the saved sound. Lift to return to the original point or tap **Hold** before the sweep to leave it there. To save the edit, use the **SHAPE** page above the regular controls.
+
+The six rate lanes run from 1/4 through 1/8, 1/8T, 1/16 and 1/16T to 1/32. The divisions follow the transport. Each lane has seven pixels of overlap to steady a held rate. A new touch always selects the lane under your finger. Both and Arp use the current pattern on the ARP page. If Mode is Off, they temporarily use Up Down. Tone and Shape leave the arp alone.
+
+Tap **Hold** before a sweep to keep the last point while you change chords. Tap Hold again to release it. Changing XY modes, opening the tone list, loading a tone or a preset, pressing Back or closing the panel also clears the point. The XY overlay is temporary and stays out of saved patches. To keep a setting in a project, dial the displayed values into the corresponding ARP, SAW, FILTER or SHAPE controls.
 
 Try Blue Hour. Hold a Dawn chord, start in the bottom left of Both and sweep up to 1/16. Move to 1/32 for a short roll and lift to bring back the whole chord.
 
@@ -58,10 +82,10 @@ Eight voice lights sit beside the Mist logo. DriftOS shows the tempo and the pre
 
 ![Mist's FILTER page with the response curve, the envelope's sweep and the filter types](docs/filter.png)
 
-Tap a bottom tab to assign six controls to the six encoders, from left to right. On ARP and from SAW to SPACE the panel draws what those six controls do to the sound. Each picture stands above the encoders that shape it, so the names DriftOS shows underneath are its labels.
+Tap a bottom tab, SHAPE or MOD to assign six controls to the six encoders, from left to right. On ARP and from SAW to SPACE the panel draws what those six controls do to the sound. Each picture stands above the encoders that shape it, so the names DriftOS shows underneath are its labels.
 
 - **Keys** pick a choice with one tap: the arp pattern, note rates, wave shapes and filter types. They run in the order the encoder turns.
-- **Pictures** follow a drag from where the finger lands, and nothing moves in the first eight pixels. Up or right raises the value, except that an attack grows to the left, away from its peak. Beads mark the points that move: a pair of controls on one bead takes one direction each, such as detune sideways and mix upwards. An LFO amount or envelope that runs both ways stops at zero as it crosses the middle.
+- **Pictures** outside the oscillator pad follow a drag from where the finger lands, and nothing moves in the first eight pixels. Up or right raises the value, except that an attack grows to the left, away from its peak. Beads mark the points that move: a pair of controls on one bead takes one direction each, such as detune sideways and mix upwards. An LFO amount or envelope that runs both ways stops at zero as it crosses the middle.
 - **Arrows** mark the two controls that move in steps, Octaves and echo Time. Tap the left or right half to step, or keep dragging. A finger that drifts up to 25 pixels still counts as a tap.
 
 GATE, PULSE, PADS and PLAY use their room for the steps and the pads: turn the encoders for the rest, or drag a value in the strip DriftOS shows below.
@@ -76,6 +100,8 @@ Push the selector to open **TONE ONLY**. Tap a tone such as **Echo Pluck** or **
 | PADS | Pick Original, Factory or Mood, then a progression or set. Choose the key or Mood transposition, voicing and octave. Keys switches to chromatic notes for playing melodies or your own chords. |
 | PLAY | Set strum time, timing and velocity variation, bass level, velocity response, chord glide and latch. Use overlapping notes for glide. Set Bass to zero to omit the lowest bass voice. Latch holds one selection until the next strike or a stop. |
 | SAW | Each light is one saw: its place is its detuning and its height its level. Detune spreads the six side oscillators. Mix brings them forward against the centre. Stereo opens the field. Blend in a lower saw, square or triangle. Volume sets the output. |
+| SHAPE | Drag across the pad for Detune and up for Shape. Tap Classic or Distributed and drag Fine for small pitch adjustments. |
+| MOD | Set the four signed LFO amounts, then FM Rate and FM Depth. |
 | FILTER and ENV | Choose a 12 or 24 dB/octave low-pass, band-pass or high-pass filter. Drag its response curve sideways for cutoff and up for resonance. The pink arrow is the envelope's sweep. Try a short positive filter envelope for plucks or a slow sweep for pads. ENV has amp ADSR and filter attack and decay. |
 | LFO 1 and LFO 2 | Each has a synced triangle, saw, square or sample-and-hold. Drag the beads to route it to pitch, cutoff, level and pan. The pictures show two cycles, or eight values of the sample-and-hold. A flat line is off, and a drag past the middle turns the wave over. The modulation wheel adds vibrato depth to LFO 2. |
 | ECHO and SPACE | Set chorus speed and ping-pong delay time in beat divisions. Repeats above the line play on the left, those below on the right, with a mark on every beat. Try a dotted eighth against sixteenth-note chords. SPACE controls synced phaser speed and feedback plus reverb size, decay and shimmer. |
@@ -104,17 +130,17 @@ The Mac wrapper expects the Colima Docker context `colima`, the cached `sp16-too
 
 On Linux ARM64 with the same toolchain, run `python3 -B tools/type.py` with Pillow installed, then `make -j2 sp16 preview` and `make check test` in the project directory. The two test targets share capture paths, so run them sequentially. The optional instruction and cache benchmarks need the matching QEMU 7 plug-in header at `build/qemu-plugin.h`.
 
-Both target checks capture the twelve Blue Hour pages, their playing guides and the tone list at 780 × 285. The tests compare playback redraws to fresh page renders, including gate movement, arp position and held pads. To build the local gallery after the unit check, run the unit fixture with the `demos` argument in the toolchain, then run `python3 tools/listen.py`. Open `build/Mist-listen.html` to explore the captures, tap or drag to try the ripples and play the twelve stereo takes offline. The preview uses the same wave data as the plug-in and respects reduced motion. The XY view previews gestures and mapped values. The browser sound bank plays recordings. Live modulation is in the plug-in.
+Both target checks capture the fourteen Blue Hour pages, their playing guides and the tone list at 780 × 285. The tests compare playback redraws to fresh page renders, including gate movement, arp position and held pads. To build the local gallery after the unit check, run the unit fixture with the `demos` argument in the toolchain, then run `python3 tools/listen.py`. Open `build/Mist-listen.html` to explore the captures, tap or drag to try the ripples and play the sixteen stereo takes offline. The preview uses the same wave data as the plug-in and respects reduced motion. The XY view previews gestures and mapped values. The browser sound bank plays recordings. Live modulation is in the plug-in.
 
 The transpose test checks chords, single keys, strums and arp steps at several values, on the voices and on the samples. At zero the audio references stay the same.
 
 The XY tests compare both audio channels after sweeps in each mode to independent parameter edits, including a change to the underlying cutoff before release. They check Hold, lane boundaries and temporary arp activation.
 
-The Linux tests compare all 55,968 Trance 8 voicings to the build-time search. The ARM checks include every preset and a full-effects passage across 37, 64, 128 and 4,096 frame blocks. Two presets also cover one-frame blocks. The oscillator tests cover all 15 ways to split a control tick for each sub waveform, independent starting phases, centre and octave tuning, the original gain curve at Mix 77, raw ramp wraps and mono fold-down.
+The Linux tests compare all 55,968 Trance 8 voicings to the build-time search. The ARM checks include every preset and a full-effects passage across 37, 64, 128 and 4,096 frame blocks. Blue Hour, Ion Trail and all four new presets also cover one-frame blocks. The oscillator tests cover all 15 ways to split a control tick for each sub waveform, independent starting phases, centre and octave tuning, the original gain curve at Mix 77, raw ramp wraps and mono fold-down.
 
 ### Audio reference
 
-Keep the 0.1.0 sound when optimizing. The 0.4.0 plug-in is the comparison binary for note transitions and saved projects. The GCC 11 tests compare both channels as floating-point samples before WAV conversion. Each target has its own expected results. `tests/fingerprint-sp16.txt` holds the original twelve ARM preset hashes and the full-stack stress hash. `tests/fingerprint-preview.txt` holds the twelve ARM64 preview hashes. A mismatch on either target fails the build check. Keep these files unchanged during performance work.
+Keep the 0.1.0 sound when optimizing. The 0.4.0 plug-in is the comparison binary for note transitions and saved projects. The GCC 11 tests compare both channels as floating-point samples before WAV conversion. Each target has its own expected results. `tests/fingerprint-sp16.txt` holds sixteen ARM preset hashes and the full-stack stress hash. `tests/fingerprint-preview.txt` holds the sixteen ARM64 preview hashes. A mismatch on either target fails the build check. Keep these files unchanged during performance work.
 
 ## SP-16 performance
 

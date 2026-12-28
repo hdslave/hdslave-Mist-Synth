@@ -23,7 +23,7 @@ int main()
     PluginScreen screen(i);
     RemoteControls rc(i);
     assert(screen.open() && screen.version() == 2);
-    assert(rc.pageCount() == 12 && i.canLoadPresets());
+    assert(rc.pageCount() == mist::pageCount && i.canLoadPresets());
     engine::BlockContext ctx{};
     ctx.playing = true;
     ctx.bpm = 138;
@@ -73,10 +73,13 @@ int main()
     i.idle(450);
     rc.idle(450);
     assert(!screen.frame(450).empty());
-    for (int page = 0; page < 12; ++page)
+    for (int page = 0; page < mist::pageCount; ++page)
     {
-        int now = 500 + 100 * page;
-        assert(screen.touch(0, page * 65 + 32, 260));
+        int now = 500 + 90 * page;
+        if (page < mist::tabCount)
+            assert(screen.touch(0, page * 65 + 32, 260));
+        else
+            assert(screen.touch(0, page == mist::shapePage ? 364 : 502, 25));
         screen.releaseTouch();
         i.idle(now);
         rc.idle(now);
@@ -85,11 +88,29 @@ int main()
             assert(rc.paramFor(k, false));
         assert(!screen.frame(now).empty());
     }
+    // A touch on SHAPE edits the stored sound, unlike a live XY sweep.
+    assert(screen.touch(0, 364, 25));
+    screen.releaseTouch();
+    assert(screen.touch(0, 14, 209));
+    assert(screen.touch(1, 505, 84));
+    screen.releaseTouch();
+    block();
+    i.idle(1700);
+    rc.idle(1700);
+    assert(rc.pageIndex() == mist::shapePage);
+    assert(i.value(mist::morph) == 100 && i.value(mist::detune) == 100 && i.stateDirty());
+    assert(screen.touch(0, 502, 25));
+    screen.releaseTouch();
+    i.idle(1750);
+    rc.idle(1750);
+    assert(rc.pageIndex() == mist::modPage);
+    assert(i.value(mist::detune1) == 0);
     assert(rc.turn(0, false, 3, 1800));
     block();
     i.idle(1850);
     rc.endGestures();
     block();
+    assert(i.value(mist::detune1) > 0);
     assert(i.loadPreset(CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, {}, "ion-trail"));
     assert(i.takePresetLoaded() && i.value(mist::arp) == 3 && i.value(mist::cutoff) == 44);
     assert(i.setValue(mist::key, 5));
@@ -145,6 +166,11 @@ int main()
     assert(i.setValue(mist::reverb, 34));
     assert(i.setValue(mist::shimmer, 40));
     assert(i.setValue(mist::release, 640));
+    assert(i.setValue(mist::morph, 27));
+    assert(i.setValue(mist::layout, 1));
+    assert(i.setValue(mist::detune1, -23));
+    assert(i.setValue(mist::morph2, 42));
+    assert(i.setValue(mist::fmDepth, 89));
     assert(i.setValue(mist::filter, 1));
     peak = 0;
     for (int b = 0; b < 8400; ++b)
@@ -172,7 +198,7 @@ int main()
     }
     screen.releaseTouch();
     assert(peak > .05f && i.value(mist::arp) == 7 && i.hostThreadViolations() == 0);
-    // A held XY point is performance input. Check all three modes in
+    // A held XY point is performance input. Check all four modes in
     // DriftOS while notes and the full effects stack continue.
     assert(screen.touch(0, 640, 25));
     screen.releaseTouch();
@@ -180,9 +206,9 @@ int main()
     screen.releaseTouch();
     auto beforeXY = i.saveState();
     assert(beforeXY);
-    for (int mode = 0; mode < 3; ++mode)
+    for (int mode = 0; mode < 4; ++mode)
     {
-        assert(screen.touch(0, 59, 79 + 58 * mode));
+        assert(screen.touch(0, 59, 73 + 47 * mode));
         screen.releaseTouch();
         for (int frame = 0; frame < 48; ++frame)
         {
@@ -203,20 +229,23 @@ int main()
     screen.releaseTouch();
     block();
     assert(i.hostThreadViolations() == 0);
-    puts("DriftOS XY held gestures in all three modes, 3312 audio blocks, unchanged saved state");
+    puts("DriftOS XY held gestures in all four modes, 4416 audio blocks, unchanged saved state");
     assert(i.loadState(state.value()));
     block(true);
-    i.idle(20000);
+    i.idle(21000);
     checkSetup();
     std::printf("DriftOS 8400 full-stack blocks, peak %.4f, state restored, no host thread violations\n", peak);
     // No audio processing or idle events here. A touch must request its own
     // follow-up frames and stop exactly on the original picture.
+    assert(screen.touch(0, 747, 265));
+    screen.releaseTouch();
+    screen.frame(21200); // Let the tab touch settle before taking a clean reference.
     screen.invalidate();
-    assert(!screen.frame(20100).empty());
+    assert(!screen.frame(21800).empty());
     std::vector<uint32_t> resting(screen.pixels(), screen.pixels() + screen.height() * screen.stride());
     for (bool loaded : {false, true})
     {
-        int at = loaded ? 22000 : 20500, interval = loaded ? 100 : 33;
+        int at = loaded ? 24000 : 22500, interval = loaded ? 100 : 33;
         assert(screen.touch(0, 65, 126));
         screen.releaseTouch();
         screen.frame(at, loaded);
@@ -231,7 +260,7 @@ int main()
     }
     for (bool loaded : {false, true})
     {
-        int at = loaded ? 27000 : 24000, interval = loaded ? 100 : 33;
+        int at = loaded ? 30000 : 27000, interval = loaded ? 100 : 33;
         assert(screen.touch(0, 60, 32));
         screen.frame(at, loaded);
         for (int j = 1; j <= 12; ++j)
