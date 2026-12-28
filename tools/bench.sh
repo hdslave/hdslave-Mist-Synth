@@ -11,7 +11,7 @@ for clap in "$@"; do
     : >build/measure-hashes.txt
     sha256sum "$clap"
     cp "$clap" build/measure.clap
-    for scene in ${SCENES:-stack burst split pad reset xy xyarp xytone cache xyhit}; do
+    for scene in ${SCENES:-stack burst split pad reset xy xyarp xytone xyshape xyfm shapepage shapefm1 shapefm2 cache xyhit}; do
         case "$scene" in
             cache|xyhit) tool=cache; layouts="short long" ;;
             *) tool=count; layouts=short ;;

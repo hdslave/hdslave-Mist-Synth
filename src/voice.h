@@ -64,10 +64,11 @@ inline Stereo both(float f)
 
 struct SawShape
 {
-    alignas(16) float ratio[8]{};
+    float ratio[8]{};
     float center = 0, side = 0, stereo = 0, low = 0;
     int waveform = 0;
-    float ramp = 1, square = 0, distribution = 0;
+    float ramp = 1, square = 0, middle = 1, inner = 1;
+    bool shaped = false;
     static constexpr float shift[] = {-.11002313f, .06216538f,  -.01952356f, 0,
                                       .10745242f,  -.06288439f, .01991221f,  0};
     void update(const float* p, float pitchMotion = 0, float shapeMotion = 0)
@@ -89,7 +90,10 @@ struct SawShape
         const float level = t == 0 ? 1.f : 1.f / std::sqrt(.75f + .25f * even * even);
         ramp = even * level;
         square = .5f * t * level;
-        distribution = p[layout];
+        // All voices share the same stereo weights for the control tick.
+        middle = 1 - p[layout] / 3;
+        inner = 1 - p[layout] * (2.f / 3);
+        shaped = square != 0 || p[layout] != 0;
     }
 };
 struct Saw
@@ -115,16 +119,84 @@ struct Saw
             delta[i] = uint32_t(increment * shape.ratio[i]);
 #endif
     }
+#if defined(__arm__) && defined(__ARM_NEON)
+    __attribute__((noinline)) void shapedFour(Stereo (&out)[tickSize], int n, const SawShape& shape,
+                                              const uint32_t* fm)
+    {
+        auto pa = vld1q_u32(phase), pb = vld1q_u32(phase + 4);
+        const auto da = vld1q_u32(delta), db = vld1q_u32(delta + 4);
+        static_assert(tickSize % 4 == 0);
+        // Transpose four consecutive frames. Each register then contains
+        // one oscillator, so the stereo mix never has to extract a lane.
+        auto wave = [&](uint32x4_t p)
+        {
+            const auto base = vcvtq_n_f32_s32(vreinterpretq_s32_u32(p), 31);
+            const auto pulse = vbslq_f32(vdupq_n_u32(0x80000000u), base, vdupq_n_f32(shape.square));
+            return vmlaq_n_f32(pulse, base, shape.ramp);
+        };
+        const float32x2_t mix = {shape.center, shape.side};
+        const float32x2_t width = {shape.low, shape.stereo};
+        const float32x2_t weights = {shape.inner, shape.middle};
+        for (int j = 0; j < n; j += 4)
+        {
+            auto advance = [&](int i)
+            {
+                pa = vaddq_u32(pa, da);
+                pb = vaddq_u32(pb, db);
+                if (fm && i < n)
+                {
+                    const auto offset = vld1q_dup_u32(fm + i);
+                    pa = vaddq_u32(pa, offset);
+                    pb = vaddq_u32(pb, vsetq_lane_u32(0, offset, 3));
+                }
+            };
+            advance(j);
+            const auto a0 = pa, b0 = pb;
+            advance(j + 1);
+            const auto a1 = pa, b1 = pb;
+            advance(j + 2);
+            const auto a2 = pa, b2 = pb;
+            advance(j + 3);
+            const auto a01 = vuzpq_u32(a0, a1), a23 = vuzpq_u32(a2, pa);
+            const auto b01 = vuzpq_u32(b0, b1), b23 = vuzpq_u32(b2, pb);
+            const auto ae = vuzpq_u32(a01.val[0], a23.val[0]), ao = vuzpq_u32(a01.val[1], a23.val[1]);
+            const auto be = vuzpq_u32(b01.val[0], b23.val[0]), bo = vuzpq_u32(b01.val[1], b23.val[1]);
+            const auto l0 = wave(ae.val[0]), l1 = wave(ao.val[0]), l2 = wave(ae.val[1]);
+            const auto r0 = wave(be.val[0]), r1 = wave(bo.val[0]), r2 = wave(be.val[1]);
+            auto bass = vcvtq_n_f32_s32(vreinterpretq_s32_u32(bo.val[1]), 31);
+            if (shape.waveform == 1)
+                bass = vbslq_f32(vcgeq_s32(vreinterpretq_s32_u32(bo.val[1]), vdupq_n_s32(0)), vdupq_n_f32(.72f),
+                                 vdupq_n_f32(-.72f));
+            if (shape.waveform == 2)
+                bass = vmlsq_n_f32(vdupq_n_f32(1), vabsq_f32(bass), 2);
+            const auto l = vaddq_f32(vaddq_f32(l0, l1), l2);
+            const auto r = vaddq_f32(vaddq_f32(r0, r1), r2);
+            const auto stack = vmlaq_lane_f32(vmulq_lane_f32(wave(ao.val[1]), mix, 0), vaddq_f32(l, r), mix, 1);
+            const auto mono = vmlaq_lane_f32(stack, bass, width, 0);
+            const auto d = vmlaq_lane_f32(vsubq_f32(l0, r0), vsubq_f32(l2, r2), weights, 0);
+            const auto side = vmlaq_lane_f32(d, vsubq_f32(l1, r1), weights, 1);
+            const float32x4x2_t stereo = {
+                {vmlaq_lane_f32(mono, side, width, 1), vmlsq_lane_f32(mono, side, width, 1)}};
+            vst2q_f32(reinterpret_cast<float*>(out + j), stereo);
+        }
+        // FM was applied to real frames only. Rewind padded base increments.
+        const unsigned extra = (0u - unsigned(n)) & 3u;
+        pa = vmlsq_n_u32(pa, da, extra);
+        pb = vmlsq_n_u32(pb, db, extra);
+        vst1q_u32(phase, pa);
+        vst1q_u32(phase + 4, pb);
+    }
+#endif
     // New tones reuse the seven running phases, never a second oscillator
     // bank. FM is a signed increment shared across voices. The sub has
     // its own phase, waveform and tuning and stays out of both operations.
     __attribute__((noinline)) void shaped(Stereo* out, int n, const SawShape& shape, const uint32_t* fm)
     {
-        const float middle = 1 - shape.distribution / 3, inner = 1 - shape.distribution * (2.f / 3);
 #if defined(__ARM_NEON)
         auto pa = vld1q_u32(phase), pb = vld1q_u32(phase + 4);
         const auto da = vld1q_u32(delta), db = vld1q_u32(delta + 4);
-        const float32x4_t weights = {1, middle, inner, 0};
+        const float32x4_t weights = {1, shape.middle, shape.inner, 0};
+        const float32x2_t stereo = {shape.stereo, -shape.stereo};
         const auto square = vreinterpretq_u32_f32(vdupq_n_f32(shape.square));
         const auto sign = vdupq_n_u32(0x80000000u);
         auto wave = [&](uint32x4_t phase)
@@ -157,8 +229,7 @@ struct Saw
             // Symmetric weights retain the mono sum for every stereo width.
             const auto d = vmulq_f32(vsubq_f32(a, b), weights);
             const auto sum = vadd_f32(vget_low_f32(d), vget_high_f32(d));
-            const auto side = scale(vpadd_f32(sum, sum), shape.stereo);
-            out[j] = vset_lane_f32(vget_lane_f32(subtract(mono, side), 1), add(mono, side), 1);
+            out[j] = add(mono, vmul_f32(vpadd_f32(sum, sum), stereo));
         }
         vst1q_u32(phase, pa);
         vst1q_u32(phase + 4, pb);
@@ -180,7 +251,7 @@ struct Saw
                 s = 1 - 2 * std::abs(s);
             const float x = a[0] + a[1] + a[2], y = a[4] + a[5] + a[6];
             const float mono = a[3] * shape.center + shape.side * (x + y) + shape.low * s;
-            const float diff = shape.stereo * ((a[0] - a[4]) + inner * (a[2] - a[6]) + middle * (a[1] - a[5]));
+            const float diff = shape.stereo * ((a[0] - a[4]) + shape.inner * (a[2] - a[6]) + shape.middle * (a[1] - a[5]));
             out[j] = {mono + diff, mono - diff};
         }
 #endif
@@ -193,8 +264,14 @@ struct Saw
     void
     generate(Stereo (&buffer)[tickSize], int n, const SawShape& shape, const uint32_t* fm = nullptr)
     {
-        if (shape.square || shape.distribution || fm)
+        if (shape.shaped || fm)
+        {
+#if defined(__arm__) && defined(__ARM_NEON)
+            if (n >= 4)
+                return shapedFour(buffer, n, shape, fm);
+#endif
             return shaped(buffer, n, shape, fm);
+        }
 #if defined(__ARM_NEON)
         auto pa = vld1q_u32(phase), pb = vld1q_u32(phase + 4);
         const auto da = vld1q_u32(delta), db = vld1q_u32(delta + 4);
@@ -325,7 +402,9 @@ struct StereoFilter
 struct Modulation
 {
     float pitch = 0, tone = 0, gain = 1, pan = 0;
-    SawShape shape{};
+    // Align the phase ratios here so the extra stereo weights fit in the
+    // padding at the end of this block, ahead of the effects buffers.
+    alignas(16) SawShape shape{};
     // Most controls cover a full tick. Reuse these divisions across voices.
     // A note starting inside the tick still uses its exact remaining length.
     float attackStep = 0, decayRate = 0, sustainLevel = 0, releaseRate = 0, sweepStep = 0, fallRate = 0;

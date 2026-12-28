@@ -39,10 +39,19 @@ struct XY
     {
         int px = std::clamp(u - left, 0, width - 1);
         int py = std::clamp(v - top, 0, height - 1);
+        // A finger can move within the label margins without changing
+        // either value. Publish the same point and retain the wave drawing.
+        if (mode == shape)
+        {
+            px = std::clamp(px, insetX, width - 1 - insetX);
+            py = std::clamp(py, insetY, height - 1 - insetY);
+        }
         int zone = px / laneWidth;
         // A small dead band at each tempo boundary prevents chatter. A
         // fresh touch and a jump over multiple lanes always land directly.
-        if (!down && point)
+        if (mode >= tone)
+            zone = 0; // Only the two rhythm modes have rate lanes.
+        else if (!down && point)
         {
             int prev = lane(point);
             if (px >= prev * laneWidth - 7 && px < (prev + 1) * laneWidth + 7)

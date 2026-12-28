@@ -134,7 +134,7 @@ Both target checks capture the fourteen Blue Hour pages, their playing guides an
 
 The transpose test checks chords, single keys, strums and arp steps at several values, on the voices and on the samples. At zero the audio references stay the same.
 
-The XY tests compare both audio channels after sweeps in each mode to independent parameter edits, including a change to the underlying cutoff before release. They check Hold, lane boundaries and temporary arp activation.
+The XY tests compare both audio channels after sweeps in each mode to independent parameter edits, including changes to cutoff, detune and shape before release. They check Hold, lane boundaries, temporary arp activation and both shape axes when the host event queue is full.
 
 The Linux tests compare all 55,968 Trance 8 voicings to the build-time search. The ARM checks include every preset and a full-effects passage across 37, 64, 128 and 4,096 frame blocks. Blue Hour, Ion Trail and all four new presets also cover one-frame blocks. The oscillator tests cover all 15 ways to split a control tick for each sub waveform, independent starting phases, centre and octave tuning, the original gain curve at Mix 77, raw ramp wraps and mono fold-down.
 
@@ -147,6 +147,12 @@ Keep the 0.1.0 sound when optimizing. The 0.4.0 plug-in is the comparison binary
 The panel shares its compiled artwork across instances. The main thread reuses the existing panel buffer during playback. The artwork in `assets/` includes the original generated pool, Mist lettering and gel. The build embeds those assets at panel resolution and precomputes the gel keys, the gate channels and the glass behind the pictures. An edit repaints only the pictures it changes. When the playhead moves, only the previous and current columns need repainting. DriftOS receives just the changed regions at the native size. A full redraw remains available after a resize or lost surface. The audio callback handles no artwork.
 
 The touch effect runs on the UI thread. The most recent touch position replaces earlier samples between frames. Movement accumulates until it reaches three panel pixels to reject jitter. Up to six positions describe the curved wake, with intermediate points on fast strokes. Only the tip uses a complete precomputed wave with one-pixel refraction. The sides are drawn as thin antialiased lines. Each frame reads the clean panel and restores the previous footprint, including any live edits. The host clock controls the fade and skips missed phases under load. The wake allocates no memory while drawing and stops requesting frames when it settles.
+
+### Oscillator pad in 0.7.0
+
+ARMv7 processes four samples at a time during morphing, distributed stereo and FM. When a note or an automation event leaves fewer than four samples, the shorter path handles them one at a time. Padded samples advance only the base phase, which is rewound before processing the next event. The eight voices share stereo weights for each control tick. Editing the pad on SHAPE sets bits for the affected parameters, so the audio thread can skip untouched controls.
+
+Run `sh tools/bench.sh <before.clap> <after.clap>` in the toolchain with two builds of 0.7.0 and one build of `build/unit`. The scenes `xyshape` and `xyfm` exercise the oscillator pad, `shapepage` edits saved controls, and `shapefm1` and `shapefm2` split playback with automation every one or two samples. The instruction counter reports single-block costs and the busiest runs of two, four and eight adjacent callbacks. The script checks both channels against the first plug-in for every scene.
 
 ### ARMv7 audio work in 0.6.5
 

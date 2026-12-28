@@ -4,6 +4,7 @@
 #include "presets.h"
 #include "png.h"
 #include "wav.h"
+#include "xy.h"
 #include <clap/clap.h>
 #include <sixteen/screen.h>
 #include <sixteen/transpose.h>
@@ -614,7 +615,7 @@ struct Host
         assert(value(detune) == 53 && value(spread) == 99 && value(morph) == 78);
         screen->on_close(plug);
         screen->on_open(plug, 780, 285);
-        // Four rows of sounds leave three lines of pixels over. It belongs to the last row.
+        // The last row of sounds also owns the three trailing lines of pixels.
         for (int i = 0; i < 4; ++i)
         {
             assert(screen->selector_push(plug));
@@ -1006,6 +1007,70 @@ struct Host
         screen->on_close(plug);
         puts("PASSED interrupted gestures across tone, preset and project loads");
     }
+    // A full host output queue can split a two-axis edit anywhere, including
+    // between the first and last words of the edit mask.
+    void blockedShape(const char* path)
+    {
+        Host direct(path);
+        screen->on_open(plug, 780, 285);
+        tap(364, 25);
+        for (int room = 0; room <= 6; ++room)
+        {
+            for (auto* h : {this, &direct})
+            {
+                h->reset();
+                h->sound(0);
+                h->event(CLAP_EVENT_NOTE_ON, 60);
+                h->play(128);
+            }
+            struct Output
+            {
+                int room, used;
+                Id ids[2];
+                double values[2];
+            } q{room, 0, {detune, morph}, {100, 100}};
+            const auto normal = out;
+            out = {&q, [](const clap_output_events* stream, const clap_event_header* e)
+            {
+                auto& q = *static_cast<Output*>(stream->ctx);
+                if (!q.room)
+                    return false;
+                assert(q.used < 6);
+                const int axis = q.used / 3, part = q.used % 3;
+                if (part == 1)
+                {
+                    assert(e->type == CLAP_EVENT_PARAM_VALUE);
+                    const auto& v = *reinterpret_cast<const clap_event_param_value*>(e);
+                    assert(v.param_id == q.ids[axis] && v.value == q.values[axis]);
+                }
+                else
+                {
+                    assert(e->type == (part ? CLAP_EVENT_PARAM_GESTURE_END : CLAP_EVENT_PARAM_GESTURE_BEGIN));
+                    assert(reinterpret_cast<const clap_event_param_gesture*>(e)->param_id == q.ids[axis]);
+                }
+                --q.room;
+                ++q.used;
+                return true;
+            }};
+            tap(505, 84);
+            direct.set(detune, 100);
+            direct.set(morph, 100);
+            play(1024);
+            direct.play(1024);
+            assert(l == direct.l && r == direct.r && q.used == room);
+            // Give the host only one event per flush until both gestures end.
+            for (int i = 0; i < 7; ++i)
+            {
+                q.room = 1;
+                params->flush(plug, &in, &out);
+            }
+            assert(q.used == 6);
+            out = normal;
+        }
+        sound(0);
+        screen->on_close(plug);
+        puts("PASSED two-axis sound and ordered gestures at every host queue boundary");
+    }
     bool restore(const std::vector<uint8_t>& bytes)
     {
         struct Reader
@@ -1130,6 +1195,13 @@ struct Host
                     set(fmDepth, 142);
             }
         }
+        const bool editor = scene == "shapepage";
+        if (editor)
+            tap(364, 25);
+        const int spacing = scene == "shapefm1" ? 1 : scene == "shapefm2" ? 2 : 0;
+        if (spacing)
+            for (Id id : {morph, layout, fmDepth})
+                set(id, factoryPatches[14][id]);
         bool split = scene == "split";
         if (scene == "pad")
             set(arp, 0);
@@ -1140,6 +1212,30 @@ struct Host
         }
         else if (!cache)
             play(64 * 2500, 256);
+        // The same automation value splits a block without changing the patch.
+        // Skip note replacements while the fixture supplies these events.
+        const auto originalInput = in;
+        struct Automation
+        {
+            std::array<clap_event_param_value, 64> events{};
+            uint32_t count = 0;
+        } automation;
+        if (spacing)
+        {
+            automation.count = 64 / spacing;
+            for (uint32_t j = 0; j < automation.count; ++j)
+            {
+                auto& e = automation.events[j];
+                e.header = {sizeof(e), uint32_t(j * spacing), CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+                e.param_id = morph;
+                e.value = value(morph);
+                e.note_id = e.port_index = e.channel = e.key = -1;
+            }
+            in = {&automation,
+                  [](const clap_input_events* e) { return static_cast<const Automation*>(e->ctx)->count; },
+                  [](const clap_input_events* e, uint32_t i)
+                  { return &static_cast<const Automation*>(e->ctx)->events[i].header; }};
+        }
         const int warm = scene == "reset" ? 0 : 48;
         for (int i = 0; i < (cache || xyHit ? 129 : warm + 480); ++i)
         {
@@ -1148,7 +1244,7 @@ struct Host
                 event(CLAP_EVENT_NOTE_OFF, -1, -1, at);
                 event(CLAP_EVENT_NOTE_ON, 60 + pad % 16, i * 64 + at + 2, at);
             };
-            if (split || (i && i % 80 == 48) || (scene == "reset" && i == 1))
+            if (!spacing && (split || (i && i % 80 == 48) || (scene == "reset" && i == 1)))
             {
                 int offset = split ? 1 + i % 15 : 7;
                 replace(offset, i / 8 + 1);
@@ -1159,10 +1255,13 @@ struct Host
             // chord replacements at samples 7 and 19. Keep the FX tails hot.
             if (xyHit && i % 23 == 13)
                 assert(screen->touch(plug, i == 13 ? 0 : 1, 164 + i / 23 * 60, 230 - i / 23 * 28));
+            if (editor && i % 23 == 0)
+                assert(screen->touch(plug, i ? 1 : 0, 15 + i / 23 * 22, 150 + int(66 * std::sin(.018 * i))));
             if (xy && i % 23 == 0)
                 assert(screen->touch(plug, i ? 1 : 0, 152 + i / 23 * 27, 150 + int(66 * std::sin(.018 * i))));
             play(64, 64, i >= warm);
         }
+        in = originalInput;
         printf("%s stereo %016llx\n", scene.c_str(), (unsigned long long)checksum());
         screen->on_close(plug);
     }
@@ -1715,6 +1814,26 @@ static void morphTest()
                         assert(std::abs(wide[j][0] + wide[j][1] - ref[j][0] - ref[j][1]) < 2e-6f);
                 }
                 assert(!std::memcmp(a.phase, phases.phase, sizeof(a.phase)));
+                // Include the short tail of a delayed voice, unaligned FM
+                // input, and every possible event boundary in a tick.
+                for (const uint32_t* fm : {static_cast<const uint32_t*>(offsets), static_cast<const uint32_t*>(nullptr)})
+                {
+                    Saw whole = original;
+                    whole.tune(440, 44100, s);
+                    const Saw start = whole;
+                    Stereo expected[tickSize];
+                    whole.generate(expected, tickSize, s, fm);
+                    for (int cut = 1; cut < tickSize; ++cut)
+                    {
+                        Saw split = start;
+                        Stereo first[tickSize], rest[tickSize];
+                        split.generate(first, cut, s, fm);
+                        split.generate(rest, tickSize - cut, s, fm ? fm + cut : nullptr);
+                        assert(!std::memcmp(first, expected, cut * sizeof(Stereo)));
+                        assert(!std::memcmp(rest, expected + cut, (tickSize - cut) * sizeof(Stereo)));
+                        assert(!std::memcmp(split.phase, whole.phase, sizeof(whole.phase)));
+                    }
+                }
             }
             assert(std::memcmp(wide, ref, sizeof(wide)));
         }
@@ -1742,13 +1861,14 @@ static void morphTest()
         e.set(id, paramTable[id].max);
     for (int j = 0; j < 480; ++j)
         e.controlTick();
-    assert(e.mod.shape.distribution == 1 && !e.smoothing);
+    assert(e.mod.shape.shaped && e.mod.shape.middle == 1 - 1.f / 3 && e.mod.shape.inner == 1 - 2.f / 3 &&
+           !e.smoothing);
     for (unsigned id = morph; id < paramCount; ++id)
         e.set(id, paramTable[id].def);
     for (int j = 0; j < 480; ++j)
         e.controlTick();
-    assert(!e.smoothing && !e.mod.shape.square && !e.mod.shape.distribution && !e.shapeMoving && !e.smooth[fmDepth] &&
-           !e.mod.pitch);
+    assert(!e.smoothing && !e.mod.shape.shaped && e.mod.shape.middle == 1 && e.mod.shape.inner == 1 &&
+           !e.shapeMoving && !e.smooth[fmDepth] && !e.mod.pitch);
     puts("PASSED seven morphing waves, both layouts, mono, FM, isolated sub, fine tune and bipolar routes");
 }
 
@@ -1787,6 +1907,18 @@ void heldTest()
 // targets, including restoration to a parameter edited under a held point.
 static void xyTest(const char* path)
 {
+    XY pad;
+    pad.mode = XY::shape;
+    for (int x : {134, 765})
+        for (int y : {84, 209})
+        {
+            pad.position(x, y, true);
+            const auto corner = pad.point;
+            pad.position(x == 134 ? 120 : 779, y == 84 ? 50 : 243, false);
+            assert(pad.point == corner);
+            assert(XY::value(pad.point, detune, 57) == (x == 134 ? 0 : 100));
+            assert(XY::value(pad.point, morph, 50) == (y == 84 ? 100 : 0));
+        }
     Host touch(path), manual(path);
     touch.screen->on_open(touch.plug, 780, 285);
     touch.sound(0);
@@ -1874,8 +2006,28 @@ static void xyTest(const char* path)
         compare(15000);
         assert(!touch.changed);
     }
-    touch.tap(640, 25);
-    touch.screen->on_close(touch.plug);
+    // A held Shape sweep masks both parameters, but later automation is
+    // still saved and must become audible on release or editor close.
+    for (bool close : {false, true})
+    {
+        touch.tap(59, 260);
+        touch.tap(765, 84);
+        manual.set(detune, 100);
+        manual.set(morph, 100);
+        compare(1701);
+        touch.set(detune, 13);
+        touch.set(morph, 87);
+        assert(touch.value(detune) == 13 && touch.value(morph) == 87);
+        compare(1213);
+        if (close)
+            touch.screen->on_close(touch.plug);
+        else
+            touch.tap(59, 260);
+        manual.set(detune, 13);
+        manual.set(morph, 87);
+        compare(3501);
+        assert(touch.saved() == manual.saved());
+    }
     puts("PASSED XY shape, rate lanes, detune, cutoff, arp length, hysteresis, release, Hold and automation restore");
 }
 // Key 60 is chord 1 and key 61 chord 2. The host's track transpose has to move the chord itself, for every
@@ -2072,6 +2224,7 @@ int main(int argc, char** argv)
     h.roundTrip();
     h.tones();
     h.blockedEdits();
+    h.blockedShape(argv[1]);
     xyTest(argv[1]);
 #ifndef __arm__
     harmony();

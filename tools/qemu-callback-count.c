@@ -55,6 +55,16 @@ static void report(qemu_plugin_id_t id, void *user)
         fprintf(stderr, "Guest instructions per process call: average %.1f, max %" PRIu64 " (%" PRIu64 " blocks)\n",
                 (double)sum / blocks, max, blocks);
     if (blocks && blocks <= 4096) {
+        // Track consecutive busy callbacks before sorting destroys their order.
+        for (unsigned width = 2; width <= 8 && width <= blocks; width *= 2) {
+            uint64_t window = 0, peak = 0;
+            for (uint64_t i = 0; i < blocks; ++i) {
+                window += costs[i];
+                if (i >= width) window -= costs[i - width];
+                if (window > peak) peak = window;
+            }
+            fprintf(stderr, "max %u consecutive blocks %" PRIu64 "\n", width, peak);
+        }
         qsort(costs, blocks, sizeof(*costs), compare_cost);
         fprintf(stderr, "p95 %" PRIu64 "\n", costs[(blocks * 95 - 1)/100]);
     }

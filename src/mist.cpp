@@ -93,7 +93,11 @@ struct Plugin
     Screen screen;
     std::vector<float> spare;
     std::atomic<float> values[paramCount];
-    std::atomic<bool> changed[paramCount]{};
+    // A pad drag changes at most two values. Keep pending IDs in lock-free
+    // words so an edit need not exchange every parameter on the audio thread.
+    static_assert(std::atomic<uint32_t>::is_always_lock_free);
+    std::atomic<uint32_t> changed[(paramCount + 31) / 32]{};
+    static constexpr uint32_t editBit(unsigned id) { return uint32_t{1} << (id % 32); }
     // One notification for a patch, parameter edits and live XY. Only
     // consume it when there is work, keeping idle blocks read-only here.
     enum Work : uint32_t
@@ -182,7 +186,7 @@ struct Plugin
         if (values[id].exchange(value) == value)
             return false;
 
-        changed[id] = true;
+        changed[id / 32].fetch_or(editBit(id), std::memory_order_release);
         pending.fetch_or(edit, std::memory_order_release);
         draw();
         if (id == bank)
@@ -219,7 +223,7 @@ void applyPatch(Plugin& p, const float* v, Plugin::Work scope)
         if (!loadedBy(scope, i))
             continue;
         p.values[i] = v[i];
-        p.changed[i] = false;
+        p.changed[i / 32].fetch_and(~Plugin::editBit(i), std::memory_order_relaxed);
     }
     p.touch = -1;
     p.tapped = -1;
@@ -388,8 +392,30 @@ void handle(Plugin& p, const clap_event_header* e)
         break;
     }
 }
-// UI edits coalesce per parameter. Resume a partially delivered gesture on the
-// next flush if the host ran out of space, without dropping its end event.
+// Resume the current gesture exactly where the host ran out of room.
+bool sendEdit(Plugin& p, const clap_output_events* out)
+{
+    while (p.phase < 3)
+    {
+        bool ok = false;
+        if (out && p.phase == 1)
+            ok = pushValue(out, 0, p.sending, p.sendingValue);
+        else if (out)
+        {
+            clap_event_param_gesture gesture{};
+            gesture.header = {
+                sizeof(gesture), 0, CLAP_CORE_EVENT_SPACE_ID,
+                uint16_t(p.phase == 0 ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END), 0};
+            gesture.param_id = p.sending;
+            ok = out->try_push(out, &gesture.header);
+        }
+        if (!ok)
+            return false;
+        ++p.phase;
+    }
+    p.sending = -1;
+    return true;
+}
 void apply(Plugin& p, const clap_output_events* out)
 {
     if (!p.pending.load(std::memory_order_relaxed))
@@ -420,49 +446,34 @@ void apply(Plugin& p, const clap_output_events* out)
     }
     if (!(jobs & Plugin::edit))
         return;
-    for (unsigned i = 0; i < paramCount; ++i)
-        if (p.changed[i])
-            p.setEngine(i, p.values[i]);
-    for (unsigned i = 0; i <= paramCount; ++i)
+    bool room = p.sending < 0 || sendEdit(p, out);
+    for (unsigned word = 0; word < std::size(p.changed); ++word)
     {
-        if (p.sending < 0)
+        auto& flags = p.changed[word];
+        // Scan a snapshot once. A concurrent edit publishes its own pending
+        // notification, so continuous movement cannot extend this callback.
+        for (auto bits = flags.load(std::memory_order_acquire); bits; bits &= bits - 1)
         {
-            if (i == paramCount || !p.changed[i].exchange(false))
+            const unsigned id = word * 32 + __builtin_ctz(bits);
+            if (!room)
+            {
+                // Both axes stay audible even if the first gesture filled
+                // the host queue. Leave the bit set for a later flush.
+                p.setEngine(id, p.values[id]);
                 continue;
-            p.sending = i;
-            p.sendingValue = p.values[i];
-            p.setEngine(i, p.sendingValue);
+            }
+            const uint32_t bit = Plugin::editBit(id);
+            if (!(flags.fetch_and(~bit, std::memory_order_acquire) & bit))
+                continue;
+            p.sending = id;
+            p.sendingValue = p.values[id];
+            p.setEngine(id, p.sendingValue);
             p.phase = 0;
+            room = sendEdit(p, out);
         }
-        while (p.phase < 3)
-        {
-            bool ok = false;
-            if (out && p.phase == 1)
-                ok = pushValue(out, 0, p.sending, p.sendingValue);
-            else if (out)
-            {
-                clap_event_param_gesture gesture{};
-                gesture.header = {
-                    sizeof(gesture), 0, CLAP_CORE_EVENT_SPACE_ID,
-                    uint16_t(p.phase == 0 ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END), 0};
-                gesture.param_id = p.sending;
-                ok = out->try_push(out, &gesture.header);
-            }
-            if (!ok)
-            {
-                p.pending.fetch_or(Plugin::edit, std::memory_order_release);
-                return;
-            }
-            ++p.phase;
-        }
-        p.sending = -1;
     }
-    for (auto& changed : p.changed)
-        if (changed)
-        {
-            p.pending.fetch_or(Plugin::edit, std::memory_order_release);
-            break;
-        }
+    if (!room)
+        p.pending.fetch_or(Plugin::edit, std::memory_order_release);
 }
 void paramsFlush(const clap_plugin* plugin, const clap_input_events* in, const clap_output_events* out)
 {
