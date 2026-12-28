@@ -299,13 +299,24 @@ function drawPad(){
  if(view.value==='14'&&!tips&&edited)oscillator(0,520,edited.det,edited.shape);
  if(!shown)return;
  if(keep&&pictures[29].naturalWidth)marker.drawImage(pictures[29],0,238,120,47,0,238,120,47);
- if(!point)return;
- const {x,y,lane}=point,up=(243-y)/193;
  const text=(x,w,txt,color,size=21)=>{
   marker.fillStyle='#090627';marker.fillRect(x-w/2,249,w,31);
   marker.font=size+'px Current, sans-serif';marker.textAlign='center';marker.fillStyle=color;
   marker.fillText(txt,x,271,w-4);
  };
+ if(!point){
+  // SHAPE edits the underlying sound. Lifting an XY gesture or releasing
+  // Hold restores that point, even after an excursion to another mode.
+  if(edited&&padMode>=2){
+   text(318,92,Math.round(edited.det*100)+'%','#76fff0');
+   if(padMode===3){
+    text(730,92,Math.round(edited.shape*100)+'%','#ff7ddd');
+    oscillator(120,660,edited.det,edited.shape);
+   }
+  }
+  return;
+ }
+ const {x,y,lane}=point,up=(243-y)/193;
  if(padMode===3){
   const det=Math.min(1,Math.max(0,(x-134)/631)),shape=Math.min(1,Math.max(0,(209-y)/125));
   text(318,92,Math.round(det*100)+'%','#76fff0');
