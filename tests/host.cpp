@@ -73,7 +73,7 @@ struct Host
                 return &named;
             return !std::strcmp(id, CLAP_EXT_PARAMS) ? &params : nullptr;
         };
-        plug = factory->create_plugin(factory, &host, "com.hdslave.riptide");
+        plug = factory->create_plugin(factory, &host, "com.hdslave.mist");
         assert(plug && plug->init(plug));
         screen = static_cast<const sixteen_plugin_screen_t*>(plug->get_extension(plug, SIXTEEN_EXT_SCREEN));
         transpose = static_cast<const sixteen_plugin_transpose_t*>(plug->get_extension(plug, SIXTEEN_EXT_TRANSPOSE));

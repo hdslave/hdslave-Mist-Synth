@@ -16,7 +16,7 @@ int main()
 {
     using namespace plugin::clap;
     DsoRegistry reg;
-    auto made = Instance::create(reg, "/work/build/Mist-preview.clap", "com.hdslave.riptide", Role::Instrument);
+    auto made = Instance::create(reg, "/work/build/Mist-preview.clap", "com.hdslave.mist", Role::Instrument);
     assert(made);
     auto& i = *made.value();
     assert(i.activate(44100.0));

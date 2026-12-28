@@ -37,8 +37,8 @@ hdslave Mist $version for SP-16
 
 Mist.clap replaces Riptide.clap, the file name of version 0.6.5 and
 earlier. Delete Riptide.clap if it is still in the Plugins folder.
-Projects and presets are not affected. Those versions kept their guide
-in a folder of PluginDocs on the stick, which you can delete too.
+This build uses com.hdslave.mist. Use DriftOS with project ID migration
+to open older projects. Back up standalone user presets before upgrading.
 
 In DriftOS, choose hdslave Mist on a PLUGIN track. See README.md for the
 touch controls and the encoder pages.
