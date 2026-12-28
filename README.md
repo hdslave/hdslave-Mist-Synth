@@ -10,6 +10,8 @@ Version **0.7.0** uses `com.hdslave.mist` for `Mist.clap`. The saved sound forma
 
 **Upgrading from an older project** requires [DriftOS plug-in ID migration](https://github.com/hdslave/DriftOS/commit/72649a1a60a67cca99ad7870d1e2219bd3dfb31e). DriftOS 0.0.7 predates the change. Keep [Mist 0.6.6](https://github.com/hdslave/hdslave-Mist-Synth/releases/tag/sp16-v0.6.6) with those projects if you use that host.
 
+For standalone user presets, use [DriftOS with Mist 0.7.0 bundled](https://github.com/hdslave/DriftOS/commit/551c9fffe91e823f1a82366228bdad1638352390) or a later build. The browser finds sounds saved under the previous ID. Saving an edit writes a copy under the new ID and keeps the original.
+
 ## First play
 
 Unzip the download on your computer. On the USB stick you start DriftOS from, open the `Plugins` folder (make it at the root of the stick if there is none) and drag `Mist.clap` and the `Mist` folder into it. If the computer asks, replace the older copies of these two. This guide and the licences are in `Mist/docs/`.
